@@ -1,0 +1,19 @@
+# Configuracao do Dataset YOLO para Deteccao de Defeitos
+# VERSAO FILTRADA - 3 classes (removidas: sujeira, outro_defeito)
+
+# Caminhos absolutos
+train: C:/Users/dw/Documents/Modelo_IA_Refatorado/dataset/train/images
+val: C:/Users/dw/Documents/Modelo_IA_Refatorado/dataset/val/images
+
+# Numero de classes
+nc: 3
+
+# Nomes das classes (ordem = ID)
+# Classes com amostras suficientes:
+#   Poro -> 0
+#   Risco profundo -> 1
+#   Amassado -> 2
+names:
+  0: poro
+  1: risco_profundo
+  2: amassado

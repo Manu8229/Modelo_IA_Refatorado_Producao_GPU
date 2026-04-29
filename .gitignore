@@ -1,0 +1,85 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Build / Distribution
+dist/
+build/
+*.egg-info/
+*.egg
+*.spec
+!qt_gui.spec
+
+# PyInstaller
+*.manifest
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.cursor/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Model weights (large binary files)
+*.pt
+*.onnx
+*.engine
+*.trt
+!models/modelo_1280_poro/weights/best.pt
+!.u2net/u2netp.onnx
+models/modelo_1280_poro/weights/best/
+
+# Training runs
+runs/
+
+# Data / Images (keep structure, ignore content)
+data/images/**
+data/output/**
+data/logs/**
+data/incoming/**
+!data/images/.gitkeep
+!data/output/.gitkeep
+!data/logs/.gitkeep
+!data/incoming/.gitkeep
+
+# Datasets (large image collections)
+dataset/train/images/
+dataset/val/images/
+dataset_3c/
+dataset_5c/
+dataset_correto/
+dataset_backup_ruim/
+
+# Backups
+backup_cleanup/
+backup_*/
+
+# Debug output
+debug_rembg/
+
+# Logs
+*.log
+
+# Database
+*.db
+*.db-*
+*.sqlite3
+*.sqlite3-*
+
+# Misc
+labelme_annotations/
+ROBOFLOW_GUIA.txt

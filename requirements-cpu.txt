@@ -1,0 +1,8 @@
+# Ambiente CPU/local.
+# Instale com:
+#   pip install -r requirements-cpu.txt
+
+-r requirements-common.txt
+
+# Segmentacao de fundo com backend ONNX CPU
+rembg[cpu]>=2.0.50

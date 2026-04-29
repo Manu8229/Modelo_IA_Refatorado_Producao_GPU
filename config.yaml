@@ -1,0 +1,113 @@
+anti_false_positive:
+  area_ratio_threshold: 0.01
+  enable: true
+  max_detections_per_image: 5
+  min_confidence_for_multiple: 0.6
+bbox_display:
+  allow_multiple_detections_per_class: true
+classes:
+  defect_classes:
+  - poro
+  - risco_profundo
+  - amassado
+  names:
+  - poro
+  - risco_profundo
+  - amassado
+confidence_thresholds:
+  amassado: 0.2
+  default: 0.4
+  poro: 0.025
+  risco_profundo: 0.15
+logging:
+  filename: inspection.log
+  level: INFO
+  save_to_file: true
+min_areas:
+  amassado: 30.0
+  default: 20.0
+  poro: 50.0
+  risco_profundo: 30.0
+model:
+  device: auto
+  img_size: 1280
+  infer_conf: 0.01
+  infer_iou: 0.1
+  path: models\modelo_1280_poro\weights\best.pt
+paths:
+  gradient_images: data\images\gradient
+  logs: data/logs
+  normal_images: data\images\normal
+  output: data/output
+preprocessing:
+  background_removal:
+    alpha_threshold: 128
+    enabled: true
+  invert_gradient: false
+  rembg:
+    alpha_threshold: 128
+    kernel_size: 7
+    model: u2netp
+    post_process: true
+    erode_pixels: 5
+    use_convex_hull: true
+  segmentation_mode: rembg
+roi_manual:
+  enabled: false
+visualization:
+  bbox_color:
+  - 0
+  - 0
+  - 255
+  bbox_thickness: 2
+  font_scale: 0.4
+  save_results: true
+  show_window: true
+exclusion_zone:
+  enabled: true
+  method: dynamic_bore
+  expected_radius: 387
+  radius_tolerance: 30
+  exclusion_radius: 130
+watcher:
+  enabled: false
+  move_processed: true
+  poll_interval: 1.0
+siemens_plc:
+  enabled: false
+  ip_address: 10.9.86.129
+  rack: 0
+  slot: 1
+  db_number: 7000
+  db_size: 3
+  bit_mapping:
+    sistema_habilitado: 4
+    peca_aprovada: 5
+    peca_rejeitada: 6
+    plc_pronto: 16
+    plc_start: 17
+  advanced:
+    communication_cycle: 100
+    connection_timeout: 5000
+    auto_reconnect: true
+    auto_connect_startup: false
+    auto_start_realtime: true
+    debug_logging: false
+    acknowledge_timeout: 10000
+    result_hold_time: 0
+  heartbeat:
+    enabled: true
+    bit_number: 4
+    interval_ms: 1000
+    timeout_cycles: 3
+    auto_recovery: true
+    log_each_beat: true
+  network_folders:
+    std_folder: \\10.9.86.166\sd2\xg\images\std
+    tst_folder: \\10.9.86.166\sd2\xg\images\tst
+    poll_interval: 0.3
+    auto_process: true
+    auto_start_monitoring: true
+    pair_wait_timeout: 1.5
+    enable_gradient_only: true
+  watch_dir: data/incoming

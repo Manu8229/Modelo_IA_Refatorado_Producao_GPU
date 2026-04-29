@@ -1,0 +1,3 @@
+# Dependencias usadas apenas para gerar o executavel.
+
+pyinstaller>=6.0

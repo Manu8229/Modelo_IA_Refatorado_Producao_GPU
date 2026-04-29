@@ -1,0 +1,1933 @@
+################################################################################
+#                                                                              #
+#         MANUAL TÉCNICO COMPLETO — SISTEMA DE INSPEÇÃO VISUAL POR IA         #
+#         YOLOv8 + PLC Siemens S7 + Controlador Keyence.                      #
+#                                                                              #
+#         Versão: 1.3                                                          #
+#         Data: Abril 2026                                                     #
+#         Ambiente: Python 3.12.10 + PyTorch 2.6.0+cu124 + CUDA 12.4          #
+#         Distribuição: Executável standalone (InspecaoVisual.exe) ou Python   #
+#                                                                              #
+################################################################################
+
+================================================================================
+ÍNDICE
+================================================================================
+
+1.  OBJETIVO E ESCOPO
+2.  ESPECIFICAÇÕES TÉCNICAS DE HARDWARE E SOFTWARE
+3.  ARQUITETURA DO SISTEMA
+4.  DETECÇÃO DE DEFEITOS — CLASSES E CRITÉRIOS
+5.  PROCEDIMENTO DE OPERAÇÃO
+6.  ALTERAÇÃO DE PARÂMETROS
+7.  COMUNICAÇÃO COM CLP — PROTOCOLO DE HANDSHAKE
+8.  PIPELINE DE DETECÇÃO (ETAPAS TÉCNICAS)
+9.  RE-TREINAMENTO DA IA
+10. BACKUP E SEGURANÇA
+11. MÉTRICAS DE PERFORMANCE E TEMPOS DE RESPOSTA
+12. DIAGNÓSTICO E SOLUÇÃO DE PROBLEMAS
+13. PADRÕES DE NOMENCLATURA DE ARQUIVOS DETALHADOS
+14. ESTRUTURA COMPLETA DO BANCO DE DADOS
+15. ESPECIFICAÇÕES DO CONFIG.YAML COMPLETO
+16. RE-TREINAMENTO DO MODELO — PROCEDIMENTO TÉCNICO COMPLETO
+17. DEPLOYMENT VIA EXECUTÁVEL STANDALONE
+18. GLOSSÁRIO TÉCNICO
+19. CHECKLIST DE BACKUP E MANUTENÇÃO
+20. CONTATOS E SUPORTE TÉCNICO
+21. ANEXOS TÉCNICOS
+
+
+================================================================================
+1. OBJETIVO E ESCOPO
+================================================================================
+
+1.1 Objetivo
+
+  Descrever o funcionamento completo do sistema de inspeção visual por
+  Inteligência Artificial (IA) baseado em YOLOv8 (Ultralytics), integrado ao
+  controlador de câmera Keyence e ao CLP Siemens S7 para classificação
+  automática de peças metálicas em OK (aprovada) ou Nok (rejeitada/defeituosa).
+
+1.2 Escopo
+
+  Este manual cobre:
+    • Especificações técnicas de hardware e software
+    • Arquitetura e fluxo de dados completo
+    • Protocolo de comunicação PLC (bit a bit)
+    • Configuração do sistema (todos os parâmetros YAML)
+    • Operação diária e calibração
+    • Treinamento e atualização do modelo de IA
+    • Backup, manutenção e troubleshooting
+
+1.3 Classes de Defeitos Detectadas
+
+  O sistema detecta 3 classes de defeitos em superfícies metálicas:
+
+  ┌──────────┬────────────────────┬─────────────────────────────────────────┐
+  │ Classe   │ Nome               │ Descrição                               │
+  ├──────────┼────────────────────┼─────────────────────────────────────────┤
+  │ 0        │ poro               │ Porosidade na superfície                │
+  │ 1        │ risco_profundo     │ Riscos profundos (inclui superficiais)  │
+  │ 2        │ amassado           │ Deformações na superfície               │
+  └──────────┴────────────────────┴─────────────────────────────────────────┘
+
+1.4 Lógica de Decisão
+
+  APROVADA (OK):  Nenhum defeito passa pelos limiares de confiança E área mínima
+  REJEITADA (NOK): Pelo menos um defeito confirmado após todos os filtros
+
+1.5 Como Usar Este Manual — Dois Modos de Operação
+
+  O sistema pode ser utilizado de duas formas. Consulte as seções conforme
+  o seu modo de uso:
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │  🖥  MODO EXECUTÁVEL (InspecaoVisual.exe) — OPERAÇÃO E PRODUÇÃO        │
+  │                                                                         │
+  │  Para: Operadores, técnicos de manutenção, responsáveis pela produção. │
+  │  Não requer instalação de Python, pip, CUDA Toolkit ou bibliotecas.    │
+  │  Requisito único: driver NVIDIA ≥ 525.                                 │
+  │                                                                         │
+  │  Seções principais:                                                     │
+  │    • Seção 2.1–2.5: Hardware, modelo, GPU compatível                   │
+  │    • Seção 5: Operação passo-a-passo (ligar, conectar PLC, inspecionar)│
+  │    • Seção 6: Calibração de thresholds (via GUI)                       │
+  │    • Seção 7: Protocolo CLP (handshake, heartbeat)                     │
+  │    • Seção 9: Re-treinamento (OPÇÃO A — via aba "🏋 Treinamento")      │
+  │    • Seção 10: Backup e exportação Excel                               │
+  │    • Seção 12: Diagnóstico básico                                     │
+  │    • Seção 17: Deploy do executável + migração de GPU                  │
+  │                                                                         │
+  │  Iniciar: Executar InspecaoVisual.exe (atalho no desktop)              │
+  │  Config:  Botão "📂 Diretórios" na toolbar (grava em config.yaml)      │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │  🐍  MODO PYTHON (código-fonte) — DESENVOLVIMENTO E ENGENHARIA         │
+  │                                                                         │
+  │  Para: Engenheiros de software, cientistas de dados, quem precisa      │
+  │  modificar código, treinar modelos via terminal, ou gerar executável.  │
+  │  Requer: Python 3.12+, .venv, pip install -r requirements.txt         │
+  │                                                                         │
+  │  Seções adicionais (além das acima):                                   │
+  │    • Seção 3.2: Componentes de software (tabela de arquivos .py)       │
+  │    • Seção 3.3: Estrutura de diretórios (código-fonte e exe)           │
+  │    • Seção 8: Pipeline de detecção (etapas técnicas internas)          │
+  │    • Seção 9: Re-treinamento (OPÇÃO B — via terminal)                  │
+  │    • Seção 15: config.yaml completo (todos os parâmetros)              │
+  │    • Seção 16: Re-treinamento técnico detalhado (hiperparâmetros)      │
+  │    • Seção 17.6: Geração do executável (PyInstaller)                  │
+  │    • Seção 21.4: Comandos rápidos Python                               │
+  │                                                                         │
+  │  Iniciar: python qt_gui.py  (ou python main.py para CLI)              │
+  │  Config:  Editar config.yaml diretamente ou via GUI                    │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+  NOTA: Todas as demais seções (detecção de defeitos, banco de dados,
+  nomenclatura, métricas, glossário) são comuns a ambos os modos.
+
+
+================================================================================
+2. ESPECIFICAÇÕES TÉCNICAS DE HARDWARE E SOFTWARE
+================================================================================
+
+2.1 Hardware
+
+  ┌─────────────────────────┬────────────────────────────────────────────────┐
+  │ Componente              │ Especificação                                  │
+  ├─────────────────────────┼────────────────────────────────────────────────┤
+  │ Câmera + Controlador    │ Keyence (IP: 10.9.86.166)                      │
+  │ Computador com IA       │ CPU x86_64 + GPU CUDA (opcional)               │
+  │ RAM Mínima              │ 4 GB (recomendado: 8 GB)                       │
+  │ GPU (Recomendada)       │ NVIDIA CUDA 11.0+ compatível                   │
+  │ CLP                     │ Siemens S7 (IP: 10.9.86.129, Rack 0, Slot 1)   │
+  │ DB de Comunicação       │ DB7000, 3 bytes                                │
+  │ Rede                    │ Ethernet 100/1000 Mbps                         │
+  │ Armazenamento           │ 10 GB livre (modelos + logs + database)        │
+  └─────────────────────────┴────────────────────────────────────────────────┘
+
+2.2 Software — Dependências Principais
+
+  ┌───────────────────────┬─────────────┬──────────────────────────────────┐
+  │ Software              │ Versão      │ Função                           │
+  ├───────────────────────┼─────────────┼──────────────────────────────────┤
+  │ Python                │ 3.12.10     │ Linguagem base                   │
+  │ ultralytics (YOLOv8)  │ >= 8.0.0    │ Detecção de objetos              │
+  │ PyTorch               │ >= 2.0.0    │ Framework de deep learning       │
+  │ PyQt6                 │ >= 6.4.0    │ Interface gráfica                │
+  │ OpenCV (cv2)          │ >= 4.8.0    │ Processamento de imagens         │
+  │ python-snap7          │ >= 1.3      │ Comunicação Siemens S7           │
+  │ rembg[gpu]            │ >= 2.0.50   │ Remoção de fundo (ONNX u2netp)   │
+  │ openpyxl              │ >= 3.1.0    │ Exportação Excel                 │
+  │ NumPy                 │ >= 1.24.0   │ Operações matriciais             │
+  │ PyYAML                │ >= 6.0      │ Leitura de configuração          │
+  │ watchdog              │ >= 3.0.0    │ Monitoramento de arquivos        │
+  └───────────────────────┴─────────────┴──────────────────────────────────┘
+
+2.3 Endereçamento de Rede
+
+  ┌─────────────────────────┬──────────────┬──────────────────────────────┐
+  │ Dispositivo             │ IP           │ Protocolo                    │
+  ├─────────────────────────┼──────────────┼──────────────────────────────┤
+  │ Controlador Keyence     │ 10.9.86.166  │ SMB/CIFS (pastas de rede)    │
+  │ CLP Siemens S7          │ 10.9.86.129  │ S7comm (Snap7, porta 102)    │
+  └─────────────────────────┴──────────────┴──────────────────────────────┘
+
+  Pastas de rede monitoradas (UNC paths):
+    • STD: \\10.9.86.166\sd2\xg\images\std
+    • TST: \\10.9.86.166\sd2\xg\images\tst
+
+2.4 Modelo de IA — YOLOv8 Nano
+
+  ┌─────────────────────────┬────────────────────────────────────────────────┐
+  │ Parâmetro               │ Valor                                          │
+  ├─────────────────────────┼────────────────────────────────────────────────┤
+  │ Arquitetura             │ YOLOv8 Nano (yolov8n)                          │
+  │ Peso Treinado           │ models\modelo_1280_poro\                      │
+  │                         │   weights\best.pt                              │
+  │ Tamanho de Entrada      │ 1280×1280 pixels                               │
+  │ Dispositivo             │ CUDA (GPU) com auto-fallback para CPU          │
+  │ Confiança de Inferência │ 0.01 (pré-filtro; thresholds por classe após)  │
+  │ IoU NMS                 │ 0.1 inferência; 0.3 NMS custom             │
+  │ Max Detecções           │ 100 por imagem                                 │
+  │ Agnostic NMS            │ True (supressão entre classes diferentes)      │
+  └─────────────────────────┴────────────────────────────────────────────────┘
+
+  IMPORTANTE: O tamanho de entrada DEVE ser 1280 para detecção de poros.
+  92% das anotações de poro são ~12×12px na resolução original (2432×2040).
+  Em 1280 ficam ~6×6px (limite mínimo). Em 640, ficam ~3×3px (indetectáveis).
+
+2.5 Dependências GPU (Executável Standalone)
+
+  O executável (InspecaoVisual.exe) já inclui todas as DLLs necessárias:
+    • CUDA 12.4 (19 DLLs, ~2.3 GB)
+    • cuDNN 9.1
+    • PyTorch 2.6.0+cu124
+    • ONNX Runtime (para rembg/u2netp)
+
+  NÃO é necessário instalar CUDA Toolkit ou cuDNN separadamente.
+  O único requisito é o driver NVIDIA compatível (versão ≥ 525).
+
+  Compatibilidade de GPU (NVIDIA Compute Capability ≥ 5.0):
+  ┌─────────────────────────┬───────────────┬──────────────────────────────┐
+  │ Geração                 │ Compute Cap.  │ Exemplos                     │
+  ├─────────────────────────┼───────────────┼──────────────────────────────┤
+  │ Maxwell (2014+)         │ 5.0 – 5.2     │ GTX 750 Ti, GTX 970, M2000  │
+  │ Pascal (2016+)          │ 6.0 – 6.1     │ GTX 1060, P2200, P4000      │
+  │ Volta (2017+)           │ 7.0           │ V100, Titan V               │
+  │ Turing (2018+)          │ 7.5           │ RTX 2060, T4, Quadro RTX    │
+  │ Ampere (2020+)          │ 8.0 – 8.6     │ RTX 3060, A2000, A4000      │
+  │ Ada Lovelace (2022+)    │ 8.9           │ RTX 4060, RTX 4090          │
+  └─────────────────────────┴───────────────┴──────────────────────────────┘
+
+  Produção atual: Quadro P2200 (Pascal 6.1, 5 GB VRAM) — OK
+
+
+================================================================================
+3. ARQUITETURA DO SISTEMA
+================================================================================
+
+3.1 Visão Geral do Fluxo de Dados
+
+  ┌─────────────┐       ┌──────────────┐       ┌─────────────────────┐
+  │   Câmera    │──────▶│  Keyence     │──────▶│ Pasta de Rede (SMB) │
+  │  Industrial │       │ Controlador  │       │  \\10.9.86.166\...  │
+  └─────────────┘       │ 10.9.86.166  │       └─────────────────────┘
+                        └──────────────┘                 │
+                                                         │ Polling 300ms
+                                                         ▼
+                                                 ┌───────────────────┐
+                                                 │  CPU com IA       │
+                                                 │  (Python + YOLO)  │
+                                                 │  - GPU Warmup     │
+                                                 │  - Rembg Segm.    │
+                                                 │  - YOLO Detect.   │
+                                                 │  - Filtros        │
+                                                 └───────────────────┘
+                                                         │
+                                                         │ Resultado OK/NOk
+                                                         ▼
+                        ┌──────────────┐       ┌─────────────────────┐
+                        │  CLP Siemens │◀──────│ Handshake 7 passos  │
+                        │ 10.9.86.129  │       │ DB7000 (3 bytes)    │
+                        │ DB7000       │       └─────────────────────┘
+                        └──────────────┘
+
+3.2 Componentes de Software
+
+  ┌──────────────────────────┬───────────────────────────────────────────────┐
+  │ Arquivo                  │ Responsabilidade                              │
+  ├──────────────────────────┼───────────────────────────────────────────────┤
+  │ qt_gui.py                │ Interface PyQt6 (MainWindow, Worker thread)   │
+  │ detector_yolo.py         │ Núcleo da detecção (YOLOInspector, avaliar_par│
+  │ bore_detection.py        │ Detecção dinâmica do bore central             │
+  │ pipeline.py              │ Orquestração (InspectionPipeline)             │
+  │ config_loader.py         │ Carregamento e validação de config.yaml       │
+  │ plc_communicator.py      │ Comunicação Siemens S7 (Snap7, handshake)     │
+  │ plc_logger.py            │ Sistema de logging dedicado para PLC          │
+  │ network_file_watcher.py  │ Monitor de pastas de rede (polling SMB)       │
+  │ inspection_db.py         │ Persistência SQLite (WAL mode, retenção 90d)  │
+  │ dashboard_widget.py      │ Dashboard de produção (gráficos, KPIs)        │
+  │ daily_exporter.py        │ Exportação automática Excel por turno         │
+  │ utils.py                 │ Funções auxiliares (PyInstaller paths, etc.)  │
+  │ train_yolo.py            │ Script de treinamento do modelo YOLO          │
+  │ training_widget.py       │ Aba de treinamento integrada na GUI (PyQt6)   │
+  │ verify_build.py          │ Auditoria pós-build do executável PyInstaller │
+  │ config.yaml              │ Configuração centralizada                     │
+  └──────────────────────────┴───────────────────────────────────────────────┘
+
+3.3 Estrutura de Diretórios
+
+  A) Código-fonte (desenvolvimento):
+
+  Modelo_IA_Refatorado/
+  │
+  ├── qt_gui.py             # Executar com: python qt_gui.py
+  ├── config.yaml           # Configuração central
+  ├── requirements.txt      # Dependências Python
+  │
+  ├── models/
+  │   └── modelo_1280_poro/
+  │       └── weights/
+  │           └── best.pt   # Modelo treinado (imgsz=1280)
+  │
+  ├── dataset/
+  │   ├── data.yaml         # Config do dataset
+  │   ├── train/
+  │   │   ├── images/       # Imagens de treino (80%)
+  │   │   └── labels/       # Labels YOLO (.txt)
+  │   └── val/
+  │       ├── images/       # Imagens de validação (20%)
+  │       └── labels/       # Labels YOLO (.txt)
+  │
+  ├── data/
+  │   ├── inspections.db    # Banco de dados SQLite (WAL mode)
+  │   ├── images/
+  │   │   ├── gradient/     # Imagens GRADIENT processadas
+  │   │   └── normal/       # Imagens NORMAL referência
+  │   ├── output/           # Resultados de inspeção
+  │   └── logs/
+  │       ├── inspection.log
+  │       └── plc/
+  │           ├── plc_communication.log
+  │           ├── plc_operations.log
+  │           └── plc_errors.log
+  │
+  ├── assets/
+  │   ├── icon.ico
+  │   ├── logo_inspecao_visual.png
+  │   └── Logo_Scania.jpg
+  │
+  ├── styles/
+  │   ├── dark.qss          # Tema escuro PyQt6
+  │   └── light.qss         # Tema claro PyQt6
+  │
+  └── dist/
+      └── InspecaoVisual/   # Executável PyInstaller
+          └── InspecaoVisual.exe
+
+  B) Executável standalone (produção — dist/InspecaoVisual/):
+
+  InspecaoVisual/
+  │
+  ├── InspecaoVisual.exe    # Executável principal (~43 MB)
+  │
+  ├── _internal/            # Recursos empacotados (NÃO EDITAR)
+  │   ├── models/
+  │   │   └── modelo_1280_poro/
+  │   │       └── weights/
+  │   │           └── best.pt
+  │   ├── assets/           # Ícones e logos
+  │   ├── styles/           # Temas QSS
+  │   ├── torch/            # PyTorch + CUDA DLLs (~2.3 GB)
+  │   └── ...               # Demais dependências Python
+  │
+  ├── config.yaml           # Configuração (editável pelo sistema)
+  │
+  ├── data/                 # Dados de produção (criados automaticamente)
+  │   ├── inspections.db
+  │   ├── images/
+  │   ├── output/
+  │   └── logs/
+  │
+  └── dataset/              # Para re-treinamento (opcional)
+      ├── data.yaml
+      ├── train/
+      └── val/
+
+  NOTA: _internal/ é gerenciado pelo PyInstaller — não modificar manualmente.
+  Para atualizar o modelo: recompilar o executável ou editar config.yaml
+  apontando para modelo fora de _internal/ (ex: models/novo/weights/best.pt).
+
+
+================================================================================
+4. DETECÇÃO DE DEFEITOS — CLASSES E CRITÉRIOS
+================================================================================
+
+4.1 Configuração de Thresholds (Padrão Atual)
+
+  Valores vigentes em config.yaml após a calibração operacional mais recente:
+
+  ┌────────────────────┬────────────────┬──────────────────┬──────────────┐
+  │ Classe             │ Conf. Mínima   │ Área Mínima (px²)│ Severidade   │
+  ├────────────────────┼────────────────┼──────────────────┼──────────────┤
+  │ poro               │ 0.025          │ 50.0             │ Crítico      │
+  │ risco_profundo     │ 0.15           │ 30.0             │ Alto         │
+  │ amassado           │ 0.20           │ 30.0             │ Moderado     │
+  │ default (fallback) │ 0.40           │ 20.0             │ —            │
+  └────────────────────┴────────────────┴──────────────────┴──────────────┘
+
+  Nota sobre a calibração atual:
+    O pré-filtro do YOLO permanece em model.infer_conf=0.01 para não descartar
+    poros pequenos antes do pós-processamento. A decisão final usa os thresholds
+    por classe acima, combinados com área mínima, máscara rembg e zona de
+    exclusão dinâmica do bore.
+
+4.2 Filtros Aplicados em Cadeia
+
+  O sistema aplica os seguintes filtros sequencialmente:
+
+  1. YOLO Inference (conf=0.01, pré-filtro amplo)
+  2. Pertinência à classe de defeito (ignora classes não-defeituosas)
+  3. Threshold de confiança por classe (ver tabela acima)
+  4. Área mínima por classe (descarta detecções pequenas)
+  5. NMS adicional (IoU > 0.3 remove sobreposições)
+  6. Máscara de segmentação rembg (descarta detecções fora da peça)
+  7. Best-per-class OU múltiplas detecções (configurável)
+
+4.3 Cálculo do Score Final
+
+  Para cada detecção que sobrevive aos filtros:
+
+    score = confiança × log₁₀(1 + área/1000)
+
+  Score final da imagem = max(scores de todos os defeitos)
+
+  Decisão:
+    • Se nenhum defeito supera os filtros → score = 0.0 → APROVADA
+    • Se pelo menos um defeito → score > 0 → REJEITADA
+
+
+================================================================================
+5. PROCEDIMENTO DE OPERAÇÃO
+================================================================================
+
+5.1 Ligar o Sistema
+
+  1. Ligar o computador com IA e aguardar inicialização do Windows.
+  2. Executar o programa:
+       • Via executável: clicar em "InspecaoVisual.exe" (atalho no desktop)
+       • Via código-fonte: executar "python qt_gui.py" no terminal
+  3. A janela principal "Sistema de Inspeção Visual - YOLO" abrirá
+     (1600×1000 px) com três abas:
+       • Aba "🔍 Inspeção" — visualização de imagens e log
+       • Aba "📊 Dashboard" — painel de produção com gráficos
+       • Aba "🏋 Treinamento" — re-treinamento do modelo YOLO pela GUI
+
+5.2 Verificar Status da IA
+
+  As mensagens de status aparecem em dois locais diferentes:
+
+  A) Na caixa de log da interface gráfica (painel inferior):
+     Ao iniciar Simulação ou Tempo Real, procurar a sequência:
+       • "Carregando pipeline..."
+       • "Inicializando GPU e modelos..."
+       • "✓ Sistema pronto para produção!"     ← confirma modelo OK
+     Se esta mensagem aparecer, o modelo YOLO carregou com sucesso.
+
+  B) No terminal/console (visível apenas se executar via "python qt_gui.py"):
+       • "[YOLOInspector] Modelo carregado: models\...\best.pt (device: cuda)"
+       • "[YOLOInspector] GPU warmup concluído em X.XXs"
+     Estas mensagens mostram o caminho exato do modelo e se está usando
+     CUDA (GPU) ou CPU.
+
+  NOTA: A mensagem "Modelo carregado" NÃO aparece na barra de ferramentas.
+        Ela aparece no terminal e, na interface, a confirmação equivalente
+        é "✓ Sistema pronto para produção!" na caixa de log.
+
+5.3 Configurar Diretórios (Botão 📂 Diretórios)
+
+  Na barra de ferramentas superior, clicar no botão "📂 Diretórios" para
+  abrir a janela de configuração de todos os caminhos do sistema.
+
+  Esta janela permite configurar sem precisar editar config.yaml manualmente:
+
+  ┌─────────────────────────┬────────────────────────────────────────────────┐
+  │ Grupo                   │ Campos Editáveis                               │
+  ├─────────────────────────┼────────────────────────────────────────────────┤
+  │ Caminhos Principais     │ Config YAML, Imagens GRADIENT, Imagens NORMAL  │
+  │ Modelo e Saída          │ Modelo YOLO (.pt), Pasta de Logs, Pasta Saída  │
+  │ Rede / Câmera Keyence   │ STD Folder, TST Folder                         │
+  │ PLC Siemens S7          │ IP, Rack, Slot, DB Number                      │
+  │ Monitoramento Local     │ Watch Dir                                      │
+  └─────────────────────────┴────────────────────────────────────────────────┘
+
+  Cada campo possui botão 📁 para seleção via explorador de arquivos.
+  Ao clicar "Salvar", os valores são gravados no config.yaml automaticamente.
+
+  IMPORTANTE: Após substituição de GPU/desktop, use este botão para
+  reconfigurar todos os diretórios sem necessidade de instalar Python ou
+  editar arquivos YAML manualmente.
+
+5.4 Conectar ao CLP
+
+  O config.yaml atual inicia em modo seguro:
+    • siemens_plc.enabled: false
+    • siemens_plc.advanced.auto_connect_startup: false
+
+  Com estes valores, o sistema abre sem conectar ao CLP e pode executar
+  Simulação ou Tempo Real sem enviar bits para DB7000. Para operação em
+  produção com CLP:
+
+  1. Ajustar siemens_plc.enabled para true no config.yaml ou via procedimento
+     validado pela engenharia.
+  2. Reiniciar a aplicação para inicializar o objeto PLC.
+  3. Clicar em "🔌 Conectar PLC" ou clicar em "▶ Tempo Real" para acionar
+     o fluxo de conexão antes do monitoramento.
+  4. Confirmar no log:
+       • "FASE 1: CONEXÃO PLC + HEARTBEAT"
+       • "CONECTADO AO PLC COM SUCESSO"
+       • "Heartbeat ativo - BIT 4 alternará como sinal de vida"
+  5. Se a conexão falhar, verificar:
+       • Cabo de rede conectado
+       • IP do CLP correto (10.9.86.129)
+       • CLP ligado e em modo RUN
+
+5.5 Iniciar Inspeção em Tempo Real
+
+  1. Clicar no botão "▶ Tempo Real" na barra de ferramentas.
+  2. Se siemens_plc.enabled=false, o worker inicia direto e não envia
+     resultado ao CLP.
+  3. Se siemens_plc.enabled=true, o sistema executa antes:
+       • FASE 1: conectar PLC + iniciar heartbeat BIT4
+       • FASE 2: aguardar PLC enviar plc_start (DBX2.1 / BIT17) = TRUE
+       • Somente depois disso o worker de Tempo Real é iniciado
+  4. O monitoramento lê STD e TST em paralelo, com polling de 300ms.
+  5. O sistema pareia GRADIENT + NORMAL por prefixo. Se NORMAL não chegar
+     dentro de pair_wait_timeout e enable_gradient_only=true, processa a
+     imagem GRADIENT sozinha.
+  6. O envio ao CLP ocorre somente quando:
+       • PLC está conectado;
+       • "Enviar resultados automaticamente" está marcado;
+       • o modo atual não é Simulação.
+
+5.6 Monitorar Alarmes e Resultados
+
+  • VERDE (OK): peça aprovada, nenhum defeito confirmado após filtros.
+  • VERMELHO (NG): peça rejeitada, defeito confirmado após filtros.
+  • Com PLC ativo e envio automático habilitado:
+      - OK envia BIT5=TRUE e BIT6=FALSE no handshake.
+      - NG envia BIT5=FALSE e BIT6=TRUE no handshake.
+  • O log na parte inferior mostra cada inspeção com:
+      - Tipo de defeito (se houver)
+      - Confiança da detecção
+      - Área do defeito em pixels²
+      - Tempo de processamento
+      - Status de envio ao PLC quando aplicável
+
+5.7 Simulação (Modo Batch)
+
+  1. Clicar no botão "▶ Simulação" na barra de ferramentas.
+  2. Selecionar a pasta com imagens GRADIENT para inspecionar.
+  3. O sistema processa todas as imagens da pasta em sequência.
+  4. Ao entrar em Simulação, a GUI para timers do PLC, desconecta o PLC se
+     estiver conectado e desmarca "Enviar resultados automaticamente".
+  5. Resultados são exibidos na interface e salvos no banco de dados, sem
+     envio de sinais para o CLP.
+
+5.8 Parar o Sistema
+
+  1. Clicar no botão "⏹ Parar" para interromper a inspeção.
+  2. Fechar a janela para encerrar o programa.
+     O sistema desconecta automaticamente do CLP e libera recursos.
+
+
+================================================================================
+6. ALTERAÇÃO DE PARÂMETROS
+================================================================================
+
+6.1 Parâmetros Permitidos ao Operador (via botão "⚙ Calibrar Thresholds")
+
+  O operador pode ajustar os seguintes parâmetros pela interface gráfica:
+
+  A) Thresholds de Confiança (0.001 a 0.999):
+     Define a confiança mínima para considerar uma detecção válida.
+       • poro: padrão 0.025
+       • risco_profundo: padrão 0.15
+       • amassado: padrão 0.20
+
+     → Aumentar o threshold = menos falsos positivos (mas pode perder defeitos)
+     → Diminuir o threshold = mais sensível (mas pode gerar alarmes falsos)
+
+  B) Áreas Mínimas em pixels² (0.0 a 5000.0):
+     Define o tamanho mínimo para considerar um defeito relevante.
+       • poro: padrão 50.0 px²
+       • risco_profundo: padrão 30.0 px²
+       • amassado: padrão 30.0 px²
+
+     → Aumentar a área = ignora defeitos pequenos
+     → Diminuir a área = detecta defeitos menores
+
+  Ao salvar, o sistema atualiza o arquivo config.yaml e reinicia
+  automaticamente a inspeção, PRESERVANDO os contadores de produção.
+
+  NOTA: Os contadores de produção (Aprovadas/Reprovadas) são zerados
+  automaticamente a cada início de turno:
+    • Turno 1 → zera às 07:15
+    • Turno 2 → zera às 16:15
+    • Turno 3 → zera às 00:50
+  O sistema verifica a mudança de turno a cada 30 segundos.
+
+6.2 Parâmetros Restritos à Engenharia (editáveis apenas no config.yaml)
+
+  | Parâmetro                        | Localização no config.yaml         |
+  |----------------------------------|------------------------------------|
+  | Modelo YOLO (caminho do .pt)     | model.path                         |
+  | Tamanho da imagem (img_size)     | model.img_size                     |
+  | Dispositivo (cuda/cpu)           | model.device                       |
+  | Modo de segmentação              | preprocessing.segmentation_mode    |
+  | Modelo rembg (u2netp/u2net)      | preprocessing.rembg.model          |
+  | Inversão de gradiente            | preprocessing.invert_gradient      |
+  | Zona de exclusão dinâmica bore   | exclusion_zone.*                   |
+  | PLC habilitado                   | siemens_plc.enabled                |
+  | Auto-conexão PLC no startup      | siemens_plc.advanced.auto_connect_startup |
+  | Auto-início do Tempo Real        | siemens_plc.advanced.auto_start_realtime |
+  | IP do CLP                        | siemens_plc.ip_address             |
+  | DB number / bit mapping          | siemens_plc.db_number / bit_mapping|
+  | Timeout de acknowledge (ms)      | siemens_plc.advanced.*             |
+  | Pastas de rede Keyence           | siemens_plc.network_folders.*      |
+  | Anti-falso-positivo              | anti_false_positive.*              |
+
+  NOTA: A maioria destes parâmetros pode ser alterada sem editar o YAML
+  manualmente — use o botão "📂 Diretórios" na barra de ferramentas.
+  Ao salvar, o sistema grava automaticamente no config.yaml.
+
+  ATENÇÃO: thresholds salvos pela GUI reiniciam o worker automaticamente e
+  preservam contadores. Alterações estruturais de PLC, modelo, rede, build,
+  rembg ou exclusion_zone exigem reinício da aplicação.
+
+
+================================================================================
+7. COMUNICAÇÃO COM CLP — PROTOCOLO DE HANDSHAKE
+================================================================================
+
+7.1 Mapeamento de Bits (DB7000, 3 bytes)
+
+  | Bit  | Endereço DB | Nome               | Direção       | Função           |
+  |------|-------------|--------------------|---------------|------------------|
+  | BIT4 | DBX0.4      | sistema_habilitado | Python → CLP  | Heartbeat/vivo   |
+  | BIT5 | DBX0.5      | peca_aprovada      | Python → CLP  | Peça OK          |
+  | BIT6 | DBX0.6      | peca_rejeitada     | Python → CLP  | Peça NG          |
+  | BIT16| DBX2.0      | plc_pronto         | CLP → Python  | Acknowledge      |
+  | BIT17| DBX2.1      | plc_start          | CLP → Python  | Start signal     |
+
+  IMPORTANTE: O sistema Python escreve SOMENTE no Byte 0 (bits 0–7).
+  O Byte 2 (bits 16–23) é SOMENTE leitura (controlado pelo CLP).
+
+7.2 Heartbeat (Sinal de Vida)
+
+  O BIT 4 alterna (toggle) a cada 1 segundo:
+    T=0s: BIT4=TRUE  → Sistema vivo
+    T=1s: BIT4=FALSE → Toggle OK
+    T=2s: BIT4=TRUE  → Toggle OK
+    T=3s: BIT4=TRUE  → ⚠ WARNING (sem mudança — comunicação instável)
+    T=4s: BIT4=TRUE  → ❌ TIMEOUT (falha detectada após 3 ciclos)
+
+  Importante: com heartbeat habilitado, BIT4 físico pode estar TRUE ou FALSE
+  no instante da leitura. Portanto o software não interpreta BIT4=FALSE como
+  "sistema desabilitado" durante o heartbeat; o estado interno considera o
+  sistema habilitado enquanto o PLC estiver conectado e o heartbeat ativo.
+
+  Em caso de TIMEOUT: o heartbeat para, a GUI é notificada e o fluxo de
+  auto-reconnect tenta recuperar a conexão quando configurado. Se não
+  recuperar, o operador deve reconectar manualmente.
+
+7.3 Handshake de 7 Passos (Envio de Resultado)
+
+  Passo 1 — Verificar sistema habilitado.
+             Com heartbeat ativo, a verificação usa o estado interno de
+             conexão/heartbeat, não a leitura instantânea de BIT4 físico.
+
+  Passo 2 — Inspeção já processada (resultado OK ou NG calculado pela IA).
+
+  Passo 3 — Enviar resultado ao CLP (escrita atômica no Byte 0):
+             • Se APROVADA: BIT5=TRUE, BIT6=FALSE
+             • Se REJEITADA: BIT5=FALSE, BIT6=TRUE
+
+  Passo 4 — Aguardar acknowledge do CLP: BIT16 (DBX2.0) = TRUE.
+             Polling a cada 50ms. Timeout configurável.
+
+  Passo 5 — Limpar bits de resultado: BIT5=FALSE, BIT6=FALSE
+             (escrita atômica no Byte 0).
+
+  Passo 6 — Aguardar confirmação do CLP: BIT16 (DBX2.0) = FALSE.
+             Polling a cada 50ms. Confirma que o CLP processou a limpeza.
+
+  Passo 7 — Finalizar. Registrar tempo total do handshake no log.
+
+  Proteções atuais:
+    • Escrita BIT5/BIT6 é atômica no Byte 0.
+    • Lock compartilhado serializa heartbeat e resultado, evitando race
+      condition entre BIT4 e BIT5/BIT6.
+    • Após escrever, o sistema valida a leitura de volta e tenta até 3 vezes
+      com pequenos delays antes de reportar falha crítica.
+    • Se uma nova inspeção chegar durante o handshake, o resultado antigo é
+      marcado como obsoleto, abortado e não fica preso na fila.
+
+
+================================================================================
+8. PIPELINE DE DETECÇÃO (ETAPAS TÉCNICAS)
+================================================================================
+
+  1. Receber imagem GRADIENT da pasta de rede (+ NORMAL opcional)
+  2. Inversão de gradiente (se configurado): 255 - imagem
+  3. Guardar cópia da GRADIENT original para detecção do bore central
+  4. Remoção de fundo via rembg (deep learning, modelo u2netp):
+       • Gera máscara binária de segmentação
+       • Remove fundo (aplica cv2.bitwise_and)
+       • Pós-processamento morfológico (fechamento + abertura)
+       • Erosão e convex hull conforme config.yaml
+  5. Pré-processamento para YOLO: converter para BGR 3 canais, uint8
+  6. Inferência YOLO: modelo(imagem, imgsz=1280, conf=0.01, iou=0.1)
+  7. Pós-processamento:
+       a) Converter resultados em lista de detecções (classe, confiança, bbox, área)
+       b) Filtrar por máscara de segmentação rembg (descartar detecções com
+          <50% dentro da peça)
+       c) Filtrar por threshold de confiança por classe
+       d) Filtrar por área mínima por classe
+       e) NMS adicional (remover sobreposições IoU > 0.3)
+       f) Best-per-class OU múltiplas detecções (configurável)
+       g) Aplicar exclusion_zone dynamic_bore: detectar o bore na imagem
+          original e descartar detecções cujo centro da bbox esteja dentro
+          do raio de exclusão configurado
+  8. Desenhar visualização:
+       • bounding boxes dos defeitos mantidos
+       • círculo verde do bore detectado
+       • círculo vermelho da zona de exclusão
+  9. Cálculo do score: max(confiança × log1p(área/1000))
+  10. Decisão: aprovada = nenhum defeito restante após todos os filtros
+  11. Enviar resultado ao CLP via handshake de 7 passos somente se PLC/envio
+      automático estiverem habilitados
+  12. Registrar no banco de dados SQLite e atualizar dashboard
+
+
+================================================================================
+9. RE-TREINAMENTO DA IA
+================================================================================
+
+9.1 Coleta de Novas Imagens
+
+  • Coletar imagens GRADIENT contendo os defeitos desejados
+  • Nome/origem: câmera Keyence via pasta de rede
+  • Quantidade recomendada: mínimo 50 imagens por classe de defeito
+
+9.2 Anotação (Classificação)
+
+  • Usar LabelMe ou ferramenta equivalente para criar bounding boxes
+  • Classes permitidas: poro, risco_profundo, amassado
+  • Converter anotações LabelMe → formato YOLO com:
+      python convert_labelme_to_yolo.py
+
+9.3 Organização do Dataset
+
+  dataset/
+    data.yaml          ← arquivo de configuração do dataset
+    train/
+      images/          ← imagens de treino (80%)
+      labels/          ← labels YOLO (.txt)
+    val/
+      images/          ← imagens de validação (20%)
+      labels/          ← labels YOLO (.txt)
+
+9.4 Treinamento
+
+  OPÇÃO A — Via interface gráfica (recomendado):
+
+    1. Abrir a aba "🏋 Treinamento" na janela principal
+    2. No grupo "📂 Dataset", clicar 📁 e selecionar o data.yaml
+       (o sistema valida automaticamente: classes, qtd. imagens treino/val)
+    3. No grupo "📁 Saída do Modelo", definir pasta de projeto e nome
+    4. No grupo "⚙ Hiperparâmetros", ajustar:
+         • Modelo base: yolov8n.pt (padrão)
+         • Épocas: 100
+         • Batch size: 2 (Quadro P2200, 5 GB VRAM)
+         • imgsz: 1280 (obrigatório para poros!)
+         • Device: cuda
+         • Early stop (patience): 20
+    5. Clicar "🚀 Iniciar Treinamento"
+    6. Acompanhar progresso em tempo real:
+         • Barra de progresso mostra época atual/total
+         • Log do YOLO exibido ao vivo (scrollável)
+    7. Para interromper: clicar "⏹ Parar Treinamento"
+    8. Ao concluir, o log mostra o caminho do best.pt gerado
+
+  ESTRUTURA DE SAÍDA (criada automaticamente):
+
+    NÃO é necessário criar pastas manualmente. O YOLO gera tudo:
+
+    models/                          ← "Pasta projeto" (configurável)
+      └── modelo_1280_v4/              ← "Nome do experimento" (criado auto)
+            ├── weights/
+            │     ├── best.pt          ← melhor modelo (usar este)
+            │     └── last.pt          ← último checkpoint
+            ├── results.csv          ← métricas por época
+            ├── confusion_matrix.png ← matriz de confusão
+            └── ...                  ← gráficos de loss, PR curves, etc.
+
+    Se o nome já existir (ex: modelo_1280_v4), o YOLO adiciona sufixo
+    incremental automaticamente: modelo_1280_v42, modelo_1280_v43, etc.
+    Assim, nenhum treinamento anterior é sobrescrito.
+
+  OPÇÃO B — Via linha de comando:
+
+    python train_yolo.py --epochs 100 --batch 2 --imgsz 1280
+
+  IMPORTANTE: Sempre usar imgsz 1280 para detecção de poros.
+  Em 640, anotações de poro ficam ~3×3px (indetectáveis).
+
+  Hiperparâmetros padrão:
+    | Parâmetro            | Valor     |
+    |----------------------|-----------|
+    | Modelo base          | yolov8n.pt|
+    | Épocas               | 100       |
+    | Batch size           | 4         |
+    | Otimizador           | AdamW     |
+    | Learning rate inicial| 0.001     |
+    | Early stopping       | 20 épocas |
+    | Checkpoint a cada    | 10 épocas |
+    | Augmentation mosaic  | 1.0       |
+    | Augmentation flip H  | 0.5       |
+    | Augmentation HSV     | ativo     |
+
+9.5 Validação
+
+  • O treino gera métricas automaticamente (mAP, Precision, Recall)
+  • O modelo é salvo em models/<nome>/weights/best.pt
+  • Critério mínimo recomendado: mAP@0.5 > 97%
+  • Se não atingir, revisar anotações e aumentar dataset
+
+9.6 Atualização do Modelo em Produção
+
+  1. Copiar o novo best.pt para models\<pasta>\weights\best.pt
+  2. Atualizar o caminho em config.yaml → model.path
+  3. Reiniciar o sistema de inspeção
+  4. Calibrar novos thresholds via botão "⚙ Calibrar Thresholds"
+  5. Validar com peças conhecidas (OK e NG) antes de liberar para produção
+
+
+================================================================================
+10. BACKUP E SEGURANÇA
+================================================================================
+
+10.1 Exportação Automática por Turno
+
+  O sistema exporta relatórios Excel automaticamente ao final de cada turno:
+
+  | Turno   | Início | Fim   |
+  |---------|--------|-------|
+  | Turno 1 | 07:15  | 16:15 |
+  | Turno 2 | 16:15  | 00:50 |
+  | Turno 3 | 00:50  | 07:15 |
+
+  Destino: %USERPROFILE%\Desktop\dashboard\
+  Formato: YYYY-MM-DD_TurnoN.xlsx
+
+  Cada arquivo Excel contém:
+    • Aba "Resumo": KPIs, total de inspeções, taxa de aprovação, top defeito
+    • Aba "Registros": tabela detalhada de cada inspeção
+    • Aba "Por Hora": contagem hora a hora com gráfico de barras
+
+  O sistema verifica ao iniciar os últimos 3 dias e gera retroativamente
+  relatórios que não foram exportados (catch-up).
+
+10.2 Banco de Dados
+
+  • SQLite com WAL (Write-Ahead Logging) para performance
+  • Retenção automática: 90 dias (registros mais antigos são apagados)
+  • Localização: data/inspection.db
+
+10.3 Backup Mensal Recomendado (Responsabilidade da Engenharia)
+
+  Realizar backup mensal dos seguintes itens:
+    □ Modelo treinado: models\*\weights\best.pt
+    □ Código-fonte: pasta completa do projeto
+    □ Dataset anotado: dataset\ (imagens + labels)
+    □ Configuração: config.yaml
+    □ Projeto Keyence: backup no controlador Keyence
+    □ Programa CLP: backup do projeto TIA Portal / STEP 7
+    □ Banco de dados: data/inspection.db
+
+10.4 Segurança
+
+  • O sistema NÃO escreve no Byte 2 do DB7000 (bits do CLP) — escrita
+    atômica apenas no Byte 0 previne interferência com lógica do CLP
+  • Heartbeat garante detecção de falha de comunicação em ~3 segundos
+  • Proteção contra resultado obsoleto durante handshake
+  • Logs de comunicação PLC em data/logs/plc/plc_communication.log
+
+
+================================================================================
+11. MÉTRICAS DE PERFORMANCE E TEMPOS DE RESPOSTA
+================================================================================
+
+11.1 Tempos de Processamento Medidos
+
+  ┌────────────────────────────────────┬─────────────┬───────────────────┐
+  │ Etapa                              │ Tempo (GPU) │ Tempo (CPU)       │
+  ├────────────────────────────────────┼─────────────┼───────────────────┤
+  │ GPU Warmup (primeira execução)     │ 0.5–2.0s    │ N/A               │
+  │ Rembg Segmentation (u2netp ONNX)   │ 120–200ms   │ 800–1200ms        │
+  │ YOLO Inference (1280×1280, YOLOv8n)│ 30–60ms     │ 300–600ms         │
+  │ Pós-processamento (filtros NMS)    │ 5–10ms      │ 10–20ms           │
+  │ Comunicação PLC (handshake 7 steps)│ 200–500ms   │ 200–500ms         │
+  │ Gravação DB (batch buffer)         │ <1ms        │ <1ms              │
+  ├────────────────────────────────────┼─────────────┼───────────────────┤
+  │ **TOTAL por inspeção**             │ **340–740ms**│ **1160–2020ms**   │
+  └────────────────────────────────────┴─────────────┴───────────────────┘
+
+  **Meta de performance:** <500ms por inspeção (com GPU CUDA).
+
+11.2 Polling e Timeout
+
+  ┌─────────────────────────────────┬──────────┬──────────────────────┐
+  │ Parâmetro                       │ Valor    │ Localização          │
+  ├─────────────────────────────────┼──────────┼──────────────────────┤
+  │ Network folders poll interval   │ 300ms    │ config.yaml:102      │
+  │ PLC handshake polling           │ 50ms     │ plc_communicator.py  │
+  │ PLC ACK timeout                 │ Infinito │ Aguarda indefinido   │
+  │ Heartbeat toggle interval       │ 1000ms   │ config.yaml:95       │
+  │ Heartbeat timeout (3 cycles)    │ 3000ms   │ config.yaml:96       │
+  │ File ready check retries        │ 5×150ms  │ qt_gui.py:274        │
+  │ Pair wait timeout (GRADIENT+NORMAL)│ 1500ms│ config.yaml:105      │
+  │ ThreadPoolExecutor scan timeout │ 5000ms   │ qt_gui.py:317        │
+  │ Database auto-cleanup interval  │ 24h      │ inspection_db.py:32  │
+  │ Database batch commit interval  │ 10s      │ inspection_db.py:34  │
+  └─────────────────────────────────┴──────────┴──────────────────────┘
+
+11.3 Throughput Teórico
+
+  Com GPU CUDA:
+    • Tempo médio: 540ms/inspeção
+    • Throughput: ~111 inspeções/minuto (~6660/hora)
+    • Limitador: Handshake PLC (200-500ms) + rede Keyence (300ms polling)
+
+  Com CPU:
+    • Tempo médio: 1590ms/inspeção
+    • Throughput: ~38 inspeções/minuto (~2280/hora)
+    • Limitador: Rembg segmentation (800-1200ms)
+
+11.4 Uso de Recursos
+
+  ┌──────────────────┬──────────────┬──────────────┬─────────────────┐
+  │ Recurso          │ Inicialização│ Runtime (idle)│ Runtime (ativo) │
+  ├──────────────────┼──────────────┼──────────────┼─────────────────┤
+  │ RAM              │ 800 MB       │ 1.2 GB       │ 2.0–2.5 GB      │
+  │ VRAM (GPU)       │ 600 MB       │ 800 MB       │ 1.2 GB          │
+  │ CPU (1 thread)   │ 80%          │ 5%           │ 25–40%          │
+  │ GPU Utilization  │ 100%         │ 0%           │ 60–80%          │
+  │ Network I/O      │ —            │ 10 KB/s      │ 5–10 MB/s       │
+  │ Disk I/O         │ 50 MB        │ <1 KB/s      │ 50–100 KB/s     │
+  └──────────────────┴──────────────┴──────────────┴─────────────────┘
+
+
+================================================================================
+12. DIAGNÓSTICO E SOLUÇÃO DE PROBLEMAS
+================================================================================
+
+12.1 Problemas Comuns e Soluções
+
+  ┌────────────────────────────────┬───────────────────────────────────────────┐
+  │ Sintoma                        │ Solução                                   │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **"CUDA não disponível"**      │ 🖥 Exe: Atualizar driver NVIDIA ≥ 525     │
+  │                                │         (nvidia-smi para verificar).      │
+  │                                │         CUDA já está embutido no exe.     │
+  │                                │ 🐍 Python: pip install torch com CUDA.    │
+  │                                │ Ambos: Sistema opera em CPU (mais lento). │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **"Snap7 não disponível"**     │ 🖥 Exe: Snap7 já vem embutido. Reinstalar│
+  │                                │         o exe resolve.                    │
+  │                                │ 🐍 Python: pip install python-snap7      │
+  │                                │ Ambos: Modo simulação funciona sem PLC.  │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **PLC não conecta**            │ 1. Verificar IP 10.9.86.129              │
+  │                                │ 2. Testar ping 10.9.86.129              │
+  │                                │ 3. Verificar CLP em modo RUN            │
+  │                                │ 4. Firewall bloqueando porta 102?       │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Heartbeat timeout**          │ 1. Reconectar PLC manualmente            │
+  │                                │ 2. Verificar cabo Ethernet               │
+  │                                │ 3. Revisar logs em data/logs/plc/        │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Pastas de rede inacessíveis**│ 1. Testar acesso via Explorer:           │
+  │                                │    \\10.9.86.166\sd2\xg\images\std       │
+  │                                │ 2. Verificar credenciais de rede         │
+  │                                │ 3. Keyence 10.9.86.166 online?           │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Modelo YOLO não carrega**    │ 🖥 Exe: Verificar config.yaml ao lado do │
+  │                                │         exe. best.pt em _internal/models │
+  │                                │ 🐍 Python: Verificar model.path no       │
+  │                                │         config.yaml. best.pt existe?     │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Muitos falsos positivos**    │ 1. Aumentar confidence_thresholds        │
+  │                                │ 2. Aumentar min_areas                    │
+  │                                │ 3. Usar calibração da GUI (⚙ botão)     │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Defeitos não detectados**    │ 1. Diminuir confidence_thresholds        │
+  │                                │ 2. Diminuir min_areas                    │
+  │                                │ 3. Verificar imagem GRADIENT OK          │
+  │                                │ 4. Re-treinar modelo com + dados         │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Banco de dados travado**     │ 1. Fechar todas as instâncias            │
+  │                                │ 2. Deletar inspections.db-wal            │
+  │                                │ 3. Reiniciar aplicação                   │
+  ├────────────────────────────────┼───────────────────────────────────────────┤
+  │ **Terminal não fecha ao sair** │ BUG CORRIGIDO na v1.2.                   │
+  └────────────────────────────────┴───────────────────────────────────────────┘
+
+12.2 Códigos de Erro Críticos
+
+  | Código | Mensagem                              | Ação Corretiva        |
+  |--------|---------------------------------------|-----------------------|
+  | E001   | FileNotFoundError: config.yaml        | Criar config.yaml     |
+  | E002   | FileNotFoundError: best.pt            | Copiar modelo treinado|
+  | E003   | ValueError: gradient_img is None      | Verificar entrada     |
+  | E004   | RuntimeError: Falha rembg             | Verificar ONNX runtime|
+  | E005   | RuntimeError: Falha YOLO              | Verificar PyTorch     |
+  | E006   | ConnectionError: PLC timeout          | Reconectar CLP        |
+
+12.3 Logs para Diagnóstico
+
+  Ao relatar problemas, incluir os seguintes logs:
+
+  1. **Log principal:** data/logs/inspection.log (últimas 100 linhas)
+  2. **Log PLC:** data/logs/plc/plc_communication.log
+  3. **Log de erros PLC:** data/logs/plc/plc_errors.log
+  4. **Configuração:** config.yaml completo
+  5. **Versões:**
+       🖥 Exe: Verificar seção 17.4 (versões estão fixas no executável)
+       🐍 Python: Executar `pip list > versions.txt`
+
+
+================================================================================
+13. PADRÕES DE NOMENCLATURA DE ARQUIVOS DETALHADOS
+================================================================================
+
+13.1 Padrões de Entrada (Keyence)
+
+  **Formato geral:**
+    YYMMDD_HHMMSS_NNNNNNNNNN_&Cam2Img.<TIPO>_sem_fundo.<EXT>
+
+  Onde:
+    • YYMMDD: Data (ano 2 dígitos, mês, dia)
+    • HHMMSS: Hora (hora, minuto, segundo)
+    • NNNNNNNNNN: Número sequencial (10 dígitos com zeros à esquerda)
+    • <TIPO>: GradientY, Normal, ou Shape
+    • <EXT>: jpg, jpeg, png, bmp, tif, tiff
+
+  **Exemplos reais:**
+    251029_021011_0000000001_&Cam2Img.GradientY_sem_fundo.png  → GRADIENT
+    251029_021011_0000000001_&Cam2Img.Normal.png               → NORMAL
+    251029_021011_0000000001_&Cam2Img.Shape.png                → IGNORADO
+
+13.2 Lógica de Pareamento
+
+  Chave de pareamento = tudo ANTES de "&Cam2Img."
+
+  Exemplo:
+    GRADIENT: 251029_021011_0000000001_&Cam2Img.GradientY_sem_fundo.png
+    NORMAL:   251029_021011_0000000001_&Cam2Img.Normal.png
+    ─────────────────────────────────
+    Chave:    251029_021011_0000000001_
+
+  Sistema espera 1.5s (pair_wait_timeout) pela chegada da NORMAL.
+  Se NORMAL não chegar, GRADIENT é processada sozinha (enable_gradient_only=true).
+
+13.3 Tokens de Busca (Case-Sensitive)
+
+  ┌──────────────┬────────────────────────────────────────────────────────┐
+  │ Token        │ Comportamento                                          │
+  ├──────────────┼────────────────────────────────────────────────────────┤
+  │ "GradientY"  │ Identifica imagem GRADIENT (obrigatória para detecção) │
+  │ "Normal"     │ Identifica imagem NORMAL (opcional, só visualização)   │
+  │ "shape"      │ Imagens SHAPE são IGNORADAS (filtro case-insensitive) │
+  │ "&Cam2Img."  │ Delimiter para extração de prefixo de pareamento      │
+  └──────────────┴────────────────────────────────────────────────────────┘
+
+
+================================================================================
+14. ESTRUTURA COMPLETA DO BANCO DE DADOS
+================================================================================
+
+14.1 Schema SQL Detalhado
+
+  ```sql
+  CREATE TABLE inspections (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp   TEXT    NOT NULL,           -- ISO: "YYYY-MM-DD HH:MM:SS"
+      result      TEXT    NOT NULL,           -- "OK" ou "REJEITADO"
+      defect_type TEXT,                       -- Nome da classe ou NULL
+      confidence  REAL    DEFAULT 0.0,        -- 0.0 a 1.0
+      duration_ms INTEGER DEFAULT 0,          -- Tempo de processamento (ms)
+      filename    TEXT                        -- Nome do arquivo GRADIENT
+  );
+
+  CREATE INDEX idx_timestamp ON inspections (timestamp);
+  CREATE INDEX idx_result    ON inspections (result);
+
+  PRAGMA journal_mode=WAL;      -- Write-Ahead Logging (concorrência)
+  PRAGMA synchronous=NORMAL;    -- Equilíbrio segurança/velocidade
+  ```
+
+14.2 Políticas de Retenção e Limpeza
+
+  ┌────────────────────────────────┬────────────────────────────────────┐
+  │ Política                       │ Configuração                       │
+  ├────────────────────────────────┼────────────────────────────────────┤
+  │ **Retenção padrão**            │ 90 dias (DEFAULT_RETENTION_DAYS)   │
+  │ **Auto-cleanup primeiro run**  │ 1h após inicialização              │
+  │ **Auto-cleanup interval**      │ A cada 24h                         │
+  │ **VACUUM após cleanup**        │ Sim (compacta arquivo .db)         │
+  │ **Batch commit size**          │ 50 registros                       │
+  │ **Batch commit interval**      │ 10 segundos                        │
+  │ **Timeout de conexão**         │ 10s (sqlite3.connect timeout)      │
+  └────────────────────────────────┴────────────────────────────────────┘
+
+14.3 Consultas Comuns
+
+  **Último turno (exemplo Turno 1: 07:15-16:15):**
+  ```sql
+  SELECT result, COUNT(*) as qty, AVG(confidence), MAX(confidence)
+  FROM inspections
+  WHERE timestamp BETWEEN '2026-03-09 07:15:00' AND '2026-03-09 16:15:00'
+  GROUP BY result;
+  ```
+
+  **Top 5 defeitos mais frequentes hoje:**
+  ```sql
+  SELECT defect_type, COUNT(*) as qty
+  FROM inspections
+  WHERE DATE(timestamp) = DATE('now') AND result = 'REJEITADO'
+  GROUP BY defect_type
+  ORDER BY qty DESC
+  LIMIT 5;
+  ```
+
+  **Taxa de aprovação semanal:**
+  ```sql
+  SELECT
+    DATE(timestamp) as dia,
+    SUM(CASE WHEN result='OK' THEN 1 ELSE 0 END) as aprovadas,
+    SUM(CASE WHEN result='REJEITADO' THEN 1 ELSE 0 END) as rejeitadas,
+    ROUND(100.0 * SUM(CASE WHEN result='OK' THEN 1 ELSE 0 END) / COUNT(*), 2) as taxa_aprovacao
+  FROM inspections
+  WHERE timestamp >= DATE('now', '-7 days')
+  GROUP BY DATE(timestamp)
+  ORDER BY dia DESC;
+  ```
+
+
+================================================================================
+15. ESPECIFICAÇÕES DO CONFIG.YAML COMPLETO
+================================================================================
+
+15.1 Árvore de Parâmetros (TODOS)
+
+  anti_false_positive:
+    area_ratio_threshold: 0.01          # float (0.0-1.0)
+    enable: true                        # bool
+    max_detections_per_image: 5         # int
+    min_confidence_for_multiple: 0.6    # float
+
+  bbox_display:
+    allow_multiple_detections_per_class: true  # bool
+
+  classes:
+    defect_classes: [poro, risco_profundo, amassado]  # List[str]
+    names: [poro, risco_profundo, amassado]            # List[str]
+
+  confidence_thresholds:                # Dict[str, float] (0.0-1.0)
+    amassado: 0.2
+    poro: 0.025
+    risco_profundo: 0.15
+    default: 0.4
+
+  logging:
+    filename: "inspection.log"          # str
+    level: "INFO"                       # str (DEBUG|INFO|WARNING|ERROR|CRITICAL)
+    save_to_file: true                  # bool
+
+  min_areas:                            # Dict[str, float] (pixels²)
+    amassado: 30.0
+    poro: 50.0
+    risco_profundo: 30.0
+    default: 20.0
+
+  model:
+    device: "cuda"                      # str ("cuda"|"cpu"|"mps")
+    img_size: 1280                      # int (MUST match training, 320|640|1280)
+    infer_conf: 0.01                    # float (YOLO pre-filter, 0.0-1.0)
+    infer_iou: 0.1                      # float (NMS IoU de inferência)
+    path: "models\modelo_1280_poro\weights\best.pt"  # str
+
+  paths:
+    gradient_images: "data\images\gradient"  # str
+    logs: "data/logs"                        # str
+    normal_images: "data\images\normal"      # str
+    output: "data/output"                    # str
+
+  preprocessing:
+    background_removal:
+      alpha_threshold: 128              # int (0-255, transparência)
+      enabled: true                     # bool
+    invert_gradient: false              # bool (inverte cores, 255-img)
+    rembg:
+      alpha_threshold: 128              # int (0-255)
+      kernel_size: 7                    # int (ímpar, morfologia)
+      model: "u2netp"                   # str (u2netp|u2net|u2net_human_seg)
+      post_process: true                # bool
+      erode_pixels: 5                   # int
+      use_convex_hull: true             # bool
+    segmentation_mode: "rembg"          # str (rembg|threshold|disabled)
+
+  roi_manual:
+    enabled: false                      # bool (mantido por compatibilidade)
+
+  visualization:
+    bbox_color: [0, 0, 255]             # List[int, int, int] (BGR 0-255)
+    bbox_thickness: 2                   # int (pixels)
+    font_scale: 0.4                     # float (tamanho do texto)
+    save_results: true                  # bool
+    show_window: true                   # bool
+
+  exclusion_zone:
+    enabled: true                       # bool
+    method: "dynamic_bore"              # str
+    expected_radius: 387                # int (raio esperado do bore)
+    radius_tolerance: 30                # int (tolerância de raio)
+    exclusion_radius: 130               # int (raio central descartado)
+
+  watcher:
+    enabled: false                      # bool (monitor local de arquivos)
+    move_processed: true                # bool
+    poll_interval: 1.0                  # float (segundos)
+
+  siemens_plc:
+    enabled: false                      # bool (modo seguro atual)
+    ip_address: "10.9.86.129"           # str (IPv4)
+    rack: 0                             # int (Siemens rack number)
+    slot: 1                             # int (Siemens slot number)
+    db_number: 7000                     # int (Data Block number)
+    db_size: 3                          # int (bytes total do DB)
+    
+    bit_mapping:
+      sistema_habilitado: 4             # int (DBX0.4)
+      peca_aprovada: 5                  # int (DBX0.5)
+      peca_rejeitada: 6                 # int (DBX0.6)
+      plc_pronto: 16                    # int (DBX2.0)
+      plc_start: 17                     # int (DBX2.1)
+    
+    advanced:
+      communication_cycle: 100          # int (ms, polling geral)
+      connection_timeout: 5000          # int (ms, timeout inicial)
+      auto_reconnect: true              # bool
+      auto_connect_startup: false       # bool
+      auto_start_realtime: true         # bool (só atua se PLC/autoconexão habilitados)
+      debug_logging: false              # bool (verbose PLC logs)
+      acknowledge_timeout: 10000        # int (ms, timeout ACK)
+      result_hold_time: 0               # int (ms)
+    
+    heartbeat:
+      enabled: true                     # bool
+      bit_number: 4                     # int (qual bit usar para heartbeat)
+      interval_ms: 1000                 # int (ms, toggle a cada 1s)
+      timeout_cycles: 3                 # int (ciclos sem mudança = timeout)
+      auto_recovery: true               # bool
+      log_each_beat: true               # bool (log verbose de toggle)
+    
+    network_folders:
+      std_folder: "\\\\10.9.86.166\\sd2\\xg\\images\\std"  # str (UNC path)
+      tst_folder: "\\\\10.9.86.166\\sd2\\xg\\images\\tst"  # str (UNC path)
+      poll_interval: 0.3                # float (segundos, 300ms)
+      auto_process: true                # bool
+      auto_start_monitoring: true       # bool
+      pair_wait_timeout: 1.5            # float (segundos, aguarda NORMAL)
+      enable_gradient_only: true        # bool (processar sem NORMAL)
+    
+    watch_dir: "data/incoming"          # str (fallback local folder)
+
+
+================================================================================
+16. RE-TREINAMENTO DO MODELO — PROCEDIMENTO TÉCNICO COMPLETO
+================================================================================
+
+16.1 Preparação do Dataset
+
+  **Passo 1: Coleta de Imagens**
+    • Formato: GRADIENT (GradientY) — imagens já pré-processadas pelo Keyence
+    • Quantidade recomendada: Mínimo 200 imagens por classe
+    • Distribuição balanceada: 33% poro, 33% risco_profundo, 34% amassado
+    • Incluir imagens OK (sem defeitos) para reduzir falsos positivos
+
+  **Passo 2: Anotação com LabelMe**
+    • Ferramenta: LabelMe (labelme.exe ou pip install labelme)
+    • Formato de saída: JSON (um .json por imagem)
+    • Instruções:
+      1. Abrir imagem GRADIENT
+      2. Criar polígono ou retângulo ao redor do defeito
+      3. Rotular com: poro, risco_profundo, ou amassado (exato!)
+      4. Salvar JSON na mesma pasta que a imagem
+
+  **Passo 3: Conversão LabelMe → YOLO**
+    ```bash
+    python convert_labelme_to_yolo.py
+    ```
+    • Entrada: labelme_annotations/*.json
+    • Saída: dataset/train/labels/*.txt (formato YOLO)
+    • Formato YOLO: `<class_id> <x_center> <y_center> <width> <height>` (norm. 0-1)
+
+  **Passo 4: Organização Final**
+    ```
+    dataset/
+      data.yaml                 ← Configuração (classes, paths)
+      train/
+        images/ (80%)           ← Imagens de treino
+        labels/ (80%)           ← Labels YOLO .txt
+      val/
+        images/ (20%)           ← Imagens de validação
+        labels/ (20%)           ← Labels YOLO .txt
+    ```
+
+16.2 data.yaml — Configuração do Dataset
+
+  ```yaml
+  # dataset/data.yaml
+  
+  names:
+    - poro
+    - risco_profundo
+    - amassado
+  
+  nc: 3  # Número de classes
+  
+  train: train/images
+  val: val/images
+  
+  # Opcional: caminhos absolutos
+  # train: C:/Users/.../dataset/train/images
+  # val: C:/Users/.../dataset/val/images
+  ```
+
+16.3 Hiperparâmetros de Treinamento
+
+  **OPÇÃO A — Via aba "🏋 Treinamento" na GUI:**
+    Todos os parâmetros abaixo podem ser configurados graficamente.
+    Selecionar data.yaml, ajustar hiperparâmetros, e clicar "🚀 Iniciar".
+    O log do YOLO é exibido em tempo real com barra de progresso por época.
+
+  **OPÇÃO B — Via linha de comando:**
+  ```bash
+  python train_yolo.py --epochs 100 --batch 2 --imgsz 1280 --device cuda
+  ```
+
+  IMPORTANTE: Sempre usar imgsz 1280 para detecção de poros.
+  Em 640, anotações de poro ficam ~3×3px (indetectáveis).
+
+  **Hiperparâmetros detalhados:**
+  ┌──────────────────────────┬────────────┬─────────────────────────┐
+  │ Parâmetro                │ Valor      │ Descrição               │
+  ├──────────────────────────┼────────────┼─────────────────────────┤
+  │ model                    │ yolov8n.pt │ Peso base (Nano)        │
+  │ data                     │ dataset/data.yaml │ Config dataset │
+  │ epochs                   │ 100        │ Máximo de épocas        │
+  │ batch                    │ 2          │ Tamanho do batch        │
+  │ imgsz                    │ 1280       │ Tamanho de entrada      │
+  │ device                   │ cuda       │ GPU (ou cpu)            │
+  │ optimizer                │ AdamW      │ Otimizador              │
+  │ lr0                      │ 0.001      │ Learning rate inicial   │
+  │ lrf                      │ 0.01       │ Learning rate final     │
+  │ momentum                 │ 0.937      │ Momentum SGD            │
+  │ weight_decay             │ 0.0005     │ Regularização L2        │
+  │ warmup_epochs            │ 3          │ Épocas de aquecimento   │
+  │ warmup_momentum          │ 0.8        │ Momentum no warmup      │
+  │ warmup_bias_lr           │ 0.1        │ LR bias no warmup       │
+  │ box                      │ 7.5        │ Peso da loss de bbox    │
+  │ cls                      │ 0.5        │ Peso da loss de classe  │
+  │ dfl                      │ 1.5        │ Peso DFL (Distribution) │
+  │ patience                 │ 20         │ Early stopping patience │
+  │ save_period              │ 10         │ Salvar checkpoint a cada│
+  │ cache                    │ False      │ Cache de dataset        │
+  │ workers                  │ 8          │ Workers para dataloader │
+  │ project                  │ models     │ Pasta de saída          │
+  │ name                     │ <auto>     │ Nome do experimento     │
+  └──────────────────────────┴────────────┴─────────────────────────┘
+
+  **Estrutura de saída (criada automaticamente pelo YOLO):**
+    NÃO precisa criar pastas manualmente. O treinamento gera:
+
+    models/<nome_experimento>/weights/best.pt   ← melhor modelo
+    models/<nome_experimento>/weights/last.pt   ← último checkpoint
+    models/<nome_experimento>/results.csv       ← métricas por época
+
+    Se o nome já existir, sufixo incremental é adicionado (ex: v4 → v42).
+
+  **Augmentation (Data Augmentation):**
+  ┌──────────────────────────┬────────────┬─────────────────────────┐
+  │ Augmentation             │ Valor      │ Descrição               │
+  ├──────────────────────────┼────────────┼─────────────────────────┤
+  │ hsv_h                    │ 0.015      │ Hue shift               │
+  │ hsv_s                    │ 0.7        │ Saturation              │
+  │ hsv_v                    │ 0.4        │ Value (brightness)      │
+  │ degrees                  │ 0.0        │ Rotação (desabilitado)  │
+  │ translate                │ 0.1        │ Translação              │
+  │ scale                    │ 0.5        │ Escala                  │
+  │ shear                    │ 0.0        │ Shear (desabilitado)    │
+  │ perspective              │ 0.0        │ Perspectiva (desab.)    │
+  │ flipud                   │ 0.0        │ Flip vertical (desab.)  │
+  │ fliplr                   │ 0.5        │ Flip horizontal         │
+  │ mosaic                   │ 1.0        │ Mosaic augmentation     │
+  │ mixup                    │ 0.0        │ Mixup (desabilitado)    │
+  │ copy_paste               │ 0.0        │ Copy-paste (desab.)     │
+  └──────────────────────────┴────────────┴─────────────────────────┘
+
+16.4 Métricas de Validação
+
+  Durante o treinamento, monitorar:
+    • **mAP@0.5**: Precisão média em IoU=0.5 (meta: >0.97)
+    • **mAP@0.5:0.95**: Precisão média variando IoU de 0.5 a 0.95
+    • **Precision**: Proporção de detecções corretas
+    • **Recall**: Proporção de defeitos encontrados
+    • **Box Loss**: Erro nas coordenadas das bboxes
+    • **Class Loss**: Erro na classificação
+    • **DFL Loss**: Distribution Focal Loss
+
+  **Critério de Sucesso:**
+    mAP@0.5 > 0.97 (97%) no conjunto de validação
+
+  **Early Stopping:**
+    Se mAP não melhorar por 20 épocas consecutivas, treinamento para.
+
+16.5 Aplicação do Modelo em Produção
+
+  **Passo 1: Identificar o melhor modelo**
+    • Caminho: models/<experimento>/weights/best.pt
+    • Verificar mAP no arquivo results.csv
+
+  **Passo 2: Atualizar config.yaml**
+    ```yaml
+    model:
+      path: "models/<novo_experimento>/weights/best.pt"
+    ```
+
+  **Passo 3: Calibrar thresholds**
+    • Usar ferramenta de calibração: tools/calibrate_decision.py
+    • Ou calibrar manualmente via GUI (botão "⚙ Calibrar Thresholds")
+
+  **Passo 4: Validar com peças reais**
+    • Rodar modo simulação com 50+ peças conhecidas (OK e NG)
+    • Verificar taxa de acerto ≥ 99%
+
+  **Passo 5: Backup do modelo anterior**
+    • Copiar best.pt antigo para models/backup_YYYYMMDD/
+    • Documentar mudanças em changelog
+
+  **Passo 6: Atualizar executável**
+    • Recompilar com PyInstaller:
+      ```bash
+      pyinstaller qt_gui.spec --clean --noconfirm
+      ```
+    • Testar executável antes de deploy
+
+  **Passo 7: Deploy em produção**
+    • Substituir executável em produção
+    • Monitorar primeiras 100 inspeções
+    • Ajustar thresholds se necessário
+
+
+================================================================================
+17. DEPLOYMENT VIA EXECUTÁVEL STANDALONE
+================================================================================
+
+17.1 Visão Geral
+
+  O sistema é distribuído como executável standalone via PyInstaller.
+  Todas as dependências (Python, PyTorch, CUDA, cuDNN, rembg, etc.) estão
+  empacotadas dentro da pasta dist\InspecaoVisual\.
+
+  NÃO é necessário instalar Python, pip, CUDA Toolkit ou qualquer
+  biblioteca separadamente. O único requisito é o driver NVIDIA.
+
+17.2 Procedimento de Deploy (5-10 min)
+
+  **Passo 1: Copiar a pasta do executável**
+    □ Copiar toda a pasta InspecaoVisual\ para o computador de destino
+    □ Localização recomendada: C:\InspecaoVisual\ ou Desktop
+    □ Tamanho total: ~5 GB (inclui CUDA 12.4 + PyTorch + modelo)
+
+  **Passo 2: Verificar driver NVIDIA**
+    □ Abrir terminal e executar: nvidia-smi
+    □ Verificar versão do driver ≥ 525
+    □ Se driver ausente ou antigo: baixar de https://www.nvidia.com/drivers
+    □ NÃO é necessário instalar CUDA Toolkit (já embutido no exe)
+
+  **Passo 3: Executar e configurar**
+    □ Executar InspecaoVisual.exe
+    □ Clicar "📂 Diretórios" para configurar caminhos de rede, PLC, etc.
+    □ Clicar "Salvar" — grava no config.yaml ao lado do exe
+
+  **Passo 4: Criar atalho (opcional)**
+    □ Botão direito → Criar atalho no Desktop
+    □ Ou executar: criar_atalho_desktop.bat (se disponível)
+
+17.3 Compatibilidade de GPU
+
+  O executável requer GPU NVIDIA com Compute Capability ≥ 5.0:
+
+  ┌─────────────────────────┬───────────────┬──────────────────────────────┐
+  │ Geração                 │ Compute Cap.  │ Exemplos                     │
+  ├─────────────────────────┼───────────────┼──────────────────────────────┤
+  │ Maxwell (2014+)         │ 5.0 – 5.2     │ GTX 750 Ti, GTX 970, M2000  │
+  │ Pascal (2016+)          │ 6.0 – 6.1     │ GTX 1060, P2200, P4000      │
+  │ Volta (2017+)           │ 7.0           │ V100, Titan V               │
+  │ Turing (2018+)          │ 7.5           │ RTX 2060, T4, Quadro RTX    │
+  │ Ampere (2020+)          │ 8.0 – 8.6     │ RTX 3060, A2000, A4000      │
+  │ Ada Lovelace (2022+)    │ 8.9           │ RTX 4060, RTX 4090          │
+  └─────────────────────────┴───────────────┴──────────────────────────────┘
+
+  Driver mínimo: NVIDIA ≥ 525 (para CUDA 12.4)
+  Fallback: Se GPU não disponível, o sistema opera em modo CPU (mais lento).
+
+17.4 Migração para Outro Computador / Troca de GPU
+
+  Ao substituir o desktop ou trocar a placa de vídeo, seguir este
+  procedimento (não requer instalação de Python):
+
+  **Passo 1: Copiar a pasta do executável**
+    □ Copiar toda a pasta InspecaoVisual\ para o novo computador
+    □ Manter a mesma estrutura (InspecaoVisual.exe + config.yaml +
+      data/ + _internal/ tudo na mesma pasta)
+
+  **Passo 2: Instalar driver NVIDIA**
+    □ Verificar GPU instalada na nova máquina
+    □ Consultar tabela acima para confirmar Compute Capability ≥ 5.0
+    □ Instalar driver NVIDIA versão ≥ 525
+    □ Confirmar com: nvidia-smi (deve mostrar GPU e driver)
+    □ NÃO é necessário instalar CUDA Toolkit — já embutido no exe
+
+  **Passo 3: Reconfigurar caminhos**
+    □ Executar InspecaoVisual.exe
+    □ Clicar "📂 Diretórios" na toolbar
+    □ Ajustar caminhos de pastas de rede (STD, TST), IP do PLC,
+      pasta de logs, pasta de saída
+    □ Clicar "Salvar" — grava no config.yaml automaticamente
+
+  **Passo 4: Validar funcionamento**
+    □ Clicar "▶ Simulação" e processar algumas imagens de teste
+    □ Verificar no log: "GPU warmup concluído" = GPU detectada OK
+    □ Se log mostrar "Usando CPU" = GPU não detectada (ver driver)
+    □ Conectar PLC e testar modo Tempo Real
+
+  NOTA: Se a nova GPU tiver mais VRAM, considere aumentar batch_size
+  no treinamento para acelerar (via aba "🏋 Treinamento").
+
+17.5 Conteúdo do Executável (Bundled)
+
+  ┌──────────────────────────────┬──────────────────────────────────────────┐
+  │ Componente                   │ Detalhes                                 │
+  ├──────────────────────────────┼──────────────────────────────────────────┤
+  │ Python                       │ 3.12.10 (embutido)                       │
+  │ PyTorch                      │ 2.6.0+cu124                              │
+  │ CUDA                         │ 12.4 (19 DLLs, ~2.3 GB)                 │
+  │ cuDNN                        │ 9.1                                      │
+  │ Ultralytics (YOLO)           │ >= 8.0                                   │
+  │ rembg (u2netp)               │ ONNX Runtime GPU                         │
+  │ PyQt6                        │ Interface gráfica                        │
+  │ Snap7                        │ Comunicação PLC                          │
+  │ Modelo YOLO                  │ modelo_1280_poro (best.pt)               │
+  └──────────────────────────────┴──────────────────────────────────────────┘
+
+17.6 Geração e Verificação do Executável (🐍 Somente Python/Engenharia)
+
+  Método recomendado:
+
+    ATUALIZAR_EXECUTAVEL.bat
+
+  O script executa o fluxo padronizado:
+    1. Entra na pasta do projeto.
+    2. Usa obrigatoriamente .venv\Scripts\python.exe.
+    3. Executa PyInstaller com qt_gui.spec.
+    4. Roda verify_build.py --fix para auditar e corrigir componentes
+       faltantes quando possível.
+    5. Opcionalmente atualiza o atalho da Área de Trabalho.
+
+  Verificação pós-build:
+
+    .venv\Scripts\python.exe verify_build.py --fix
+
+  O verificador checa:
+    • InspecaoVisual.exe em dist\InspecaoVisual\
+    • config.yaml, QSS, ícone, best.pt e .u2net\u2netp.onnx em _internal\
+    • diretórios persistentes data\, data\output\, data\incoming\,
+      data\images\ e data\logs\
+    • módulos críticos: openpyxl, rembg, onnxruntime, ultralytics, snap7,
+      PyQt6, yaml, cv2, numpy, torch, scipy, pymatting, pooch, sympy e outros
+    • DLL snap7.dll
+    • consistência de seções críticas entre config.yaml fonte e config.yaml
+      empacotado
+
+  Códigos de saída do verify_build.py:
+    • 0 = tudo OK
+    • 1 = erros encontrados; não distribuir
+    • 2 = apenas avisos; revisar antes de liberar
+
+  Execução do build gerado:
+
+    EXECUTAR_SISTEMA.bat
+
+  O atalho correto aponta para:
+    dist\InspecaoVisual\InspecaoVisual.exe
+
+  ATENÇÃO: não executar .exe gerado dentro de build\. A pasta correta de
+  produção é sempre dist\InspecaoVisual\.
+
+
+================================================================================
+18. GLOSSÁRIO TÉCNICO
+================================================================================
+
+  ┌──────────────────────┬──────────────────────────────────────────────────┐
+  │ Termo                │ Definição                                        │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **YOLOv8**           │ You Only Look Once v8 — arquitetura de detecção  │
+  │                      │ de objetos em tempo real da Ultralytics          │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **GRADIENT**         │ Imagem pré-processada pelo Keyence onde defeitos │
+  │                      │ aparecem realçados (GradientY)                   │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **NORMAL**           │ Imagem RGB original da peça (visualização apenas)│
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **rembg**            │ Biblioteca Python para remoção de fundo usando   │
+  │                      │ deep learning (modelo u2netp via ONNX)           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **NMS**              │ Non-Maximum Suppression — remove detecções       │
+  │                      │ sobrepostas (IoU threshold)                      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **IoU**              │ Intersection over Union — métrica de sobreposição│
+  │                      │ entre bounding boxes (0.0 a 1.0)                 │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **mAP**              │ Mean Average Precision — métrica principal para  │
+  │                      │ avaliar modelos de detecção de objetos           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **DB7000**           │ Data Block 7000 do CLP Siemens (3 bytes)         │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **Heartbeat**        │ Sinal de vida bidirecional (toggle de BIT 4)     │
+  │                      │ para detectar falhas de comunicação              │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **Handshake**        │ Protocolo de 7 passos para enviar resultado OK/NG│
+  │                      │ ao CLP com acknowledgment                        │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **WAL**              │ Write-Ahead Logging — modo de journal do SQLite  │
+  │                      │ para melhor concorrência                         │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **CUDA**             │ Compute Unified Device Architecture — plataforma │
+  │                      │ NVIDIA para computação paralela em GPU           │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **ONNX**             │ Open Neural Network Exchange — formato de modelo │
+  │                      │ portável entre frameworks (usado pelo rembg)     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **PyInstaller**      │ Ferramenta para empacotar Python em executável   │
+  │                      │ standalone (.exe no Windows)                     │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **UNC Path**         │ Universal Naming Convention — caminho de rede    │
+  │                      │ Windows (\\servidor\pasta\arquivo)              │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **SMB/CIFS**         │ Server Message Block / Common Internet File Sys. │
+  │                      │ — protocolo de compartilhamento de arquivos      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **Snap7**            │ Biblioteca open-source para comunicação S7comm   │
+  │                      │ com CLPs Siemens                                 │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **Thread-safe**      │ Código que pode ser executado por múltiplas      │
+  │                      │ threads simultaneamente sem race conditions      │
+  ├──────────────────────┼──────────────────────────────────────────────────┤
+  │ **Polling**          │ Verificação periódica de uma condição (ex: novos │
+  │                      │ arquivos a cada 300ms)                           │
+  └──────────────────────┴──────────────────────────────────────────────────┘
+
+
+================================================================================
+19. CHECKLIST DE BACKUP E MANUTENÇÃO
+================================================================================
+
+19.1 Backup Mensal (Obrigatório)
+
+  □ Modelo treinado atual:
+      models\modelo_1280_poro\weights\best.pt
+  
+  □ Código-fonte completo:
+      Toda a pasta Modelo_IA_Refatorado\ (exceto .venv, dist, build)
+  
+  □ Dataset anotado:
+      dataset\ (imagens + labels YOLO)
+  
+  □ Configuração:
+      config.yaml
+  
+  □ Banco de dados:
+      data\inspections.db (+ data\inspections.db-wal + data\inspections.db-shm)
+  
+  □ Logs importantes:
+      data\logs\ (últimos 30 dias)
+  
+  □ Projeto Keyence:
+      Backup via software Keyence (procedimento específico do fabricante)
+  
+  □ Programa CLP:
+      TIA Portal / STEP 7 — backup do projeto completo incluindo DB7000
+  
+  □ Relatórios Excel:
+      Desktop\dashboard\ (todos os .xlsx do período)
+
+19.2 Manutenção Semanal
+
+  □ Verificar espaço em disco disponível (mínimo 2 GB livre)
+  □ Revisar logs de erro: data\logs\plc\plc_errors.log
+  □ Verificar taxa de aprovação semanal (dashboard ou Excel)
+  □ Testar conexão PLC (reconectar se necessário)
+  □ Verificar pastas de rede acessíveis (std e tst)
+  □ Limpar arquivos temporários antigos em data\output\
+
+19.3 Manutenção Mensal
+
+  □ Executar VACUUM no banco de dados:
+      ```sql
+      VACUUM;
+      ```
+  □ Revisar e arquivar logs antigos (>30 dias)
+  □ Validar calibração com peças padrão (5 OK + 5 NG conhecidas)
+  □ Verificar drivers NVIDIA atualizados
+  □ Testar backup completo (restauração em máquina de teste)
+  □ 🐍 Somente Python: Atualizar dependências se necessário:
+      ```bash
+      pip list --outdated
+      pip install -r requirements.txt -U
+      ```
+
+19.4 Ações em Caso de Anomalia
+
+  SE taxa de aprovação cair >10% em relação à média:
+    1. Verificar calibração (thresholds alterados?)
+    2. Inspecionar imagens GRADIENT recentes (qualidade OK?)
+    3. Testar com peças padrão conhecidas
+    4. Revisar logs para erros de processamento
+
+  SE tempo de processamento aumentar >50%:
+    1. Verificar uso de GPU (nvidia-smi)
+    2. Reiniciar aplicação (liberar memória)
+    3. Verificar carga de rede (pastas Keyence lentas?)
+    4. Revisar logs de performance
+
+  SE PLC perder conexão repetidamente:
+    1. Testar ping 10.9.86.129
+    2. Verificar cabo Ethernet
+    3. Revisar firewall Windows
+    4. Verificar CLP em modo RUN
+
+
+================================================================================
+20. CONTATOS E SUPORTE TÉCNICO
+================================================================================
+
+20.1 Responsabilidades
+
+  ┌────────────────────────────┬────────────────────────────────────────────┐
+  │ Área                       │ Responsável / Procedimento                 │
+  ├────────────────────────────┼────────────────────────────────────────────┤
+  │ **Software IA (Python)**   │ Equipe de Engenharia de Software           │
+  │ **Modelo YOLO**            │ Especialista em Machine Learning           │
+  │ **Infraestrutura (rede)**  │ TI / Redes                                 │
+  │ **CLP Siemens**            │ Automação / Eletricistas                   │
+  │ **Controlador Keyence**    │ Suporte Keyence + Manutenção              │
+  │ **Hardware (GPU/CPU)**     │ TI / Infraestrutura                        │
+  └────────────────────────────┴────────────────────────────────────────────┘
+
+20.2 Documentação Adicional
+
+  • Ultralytics YOLO Docs: https://docs.ultralytics.com/
+  • PyTorch Documentation: https://pytorch.org/docs/
+  • Snap7 Reference: https://snap7.sourceforge.net/
+  • Siemens S7 Protocol: TIA Portal Help
+  • Keyence Manual: Documentação do modelo específico
+
+20.3 Registro de Alterações (Changelog)
+
+  Versão 1.3 — Abril 2026 (Atualização operacional)
+    • Manual atualizado conforme mudanças recentes nos módulos de execução:
+      qt_gui.py, detector_yolo.py, plc_communicator.py, pipeline.py,
+      config_loader.py, inspection_db.py e verify_build.py.
+    • Thresholds vigentes do config.yaml documentados:
+        poro=0.025 / 50 px², risco_profundo=0.15 / 30 px²,
+        amassado=0.20 / 30 px².
+    • PLC passa a iniciar em modo seguro por padrão:
+        siemens_plc.enabled=false e auto_connect_startup=false.
+      O Tempo Real pode rodar sem envio ao CLP quando o PLC está desabilitado.
+    • Fluxo de Tempo Real atualizado: quando PLC está habilitado, o início
+      passa por FASE 1 (conexão + heartbeat) e FASE 2 (aguardar DBX2.1 /
+      plc_start) antes de iniciar o worker.
+    • Simulação reforçada: ao iniciar Simulação, timers PLC são parados, o PLC
+      é desconectado se estiver ativo e o envio automático é desabilitado.
+    • Adicionada zona de exclusão dinâmica do bore central via bore_detection.py
+      e exclusion_zone.dynamic_bore.
+    • Pipeline atualizado para infer_iou=0.1 na inferência e NMS custom
+      posterior com IoU 0.3.
+    • Comunicação PLC atualizada com lock compartilhado, escrita atômica de
+      BIT5/BIT6, validação com retry e descarte de resultado obsoleto.
+    • Build documentado com ATUALIZAR_EXECUTAVEL.bat e verify_build.py --fix.
+
+  Versão 1.2 — Março 2026 (Atualização)
+    • Modelo atualizado: modelo_1280_poro (imgsz=1280) para melhor detecção
+      de poros (~6×6px em 1280 vs ~3×3px em 640)
+    • Segmentação exclusiva via rembg (u2netp); ROI manual removido
+    • Executável standalone com CUDA 12.4, cuDNN 9.1, PyTorch 2.6.0
+      embarcados (~5 GB, não requer instalação de Python/CUDA)
+    • Compatível com GPUs NVIDIA Compute ≥ 5.0 (Maxwell+), driver ≥ 525
+    • Seção de Deployment adicionada ao manual (seção 17)
+    • Aba "🏋 Treinamento" na GUI (training_widget.py) com log em
+      tempo real, barra de progresso e seleção de hiperparâmetros
+    • Manual reorganizado: seções marcadas 🖥 Exe / 🐍 Python para
+      facilitar consulta por modo de operação (seção 1.5)
+    • Seção 17.4: Procedimento de migração GPU / troca de computador
+    • Tabela de comandos (19.4) separada por modo de operação
+    • Seção 19.3: Manutenção mensal com marcação por modo
+
+  Versão 1.1 — Março 2026 (Atualização)
+    • Botão "📂 Diretórios" na toolbar — janela completa para configurar
+      todos os caminhos do sistema (caminhos principais, modelo, rede,
+      PLC, monitoramento) sem editar config.yaml manualmente
+    • Reset automático de contadores de produção a cada início de turno:
+        Turno 1: 07:15 | Turno 2: 16:15 | Turno 3: 00:50
+      Timer interno verifica mudança de turno a cada 30 segundos
+    • Painel de configuração simplificado (somente Parâmetros no painel
+      lateral; diretórios movidos para botão na toolbar)
+
+  Versão 1.0 — Março 2026
+    • Sistema base com 3 classes (poro, risco_profundo, amassado)
+    • Integração CLP Siemens DB7000
+    • Heartbeat bidirecional
+    • Handshake de 7 passos
+    • Rembg u2netp para segmentação
+    • Dashboard com 4 cards (Turno, Hoje, Semana, Mês)
+    • Exportação automática Excel por turno
+    • Calibração via GUI
+    • Logo Scania na toolbar
+    • Database WAL mode com retenção 90 dias
+
+
+================================================================================
+21. ANEXOS TÉCNICOS
+================================================================================
+
+21.1 Exemplo de Resultado de Inspeção (Log JSON)
+
+  ```json
+  {
+    "timestamp": "2026-03-09 14:32:01",
+    "filename": "251029_021011_0000000001_&Cam2Img.GradientY_sem_fundo.png",
+    "result": "REJEITADO",
+    "approved": false,
+    "score": 0.823,
+    "reason": "Defeito detectado: poro",
+    "defects": [
+      {
+        "cls_id": 0,
+        "cls_name": "poro",
+        "conf": 0.956,
+        "bbox": [245.3, 112.8, 267.1, 128.4],
+        "area": 341.2
+      }
+    ],
+    "processing_time_ms": 342
+  }
+  ```
+
+21.2 Mapeamento de Bits CLP — Diagrama
+
+  ```
+  DB7000 (3 bytes total)
+  
+  Byte 0 (Python escreve):
+  ┌─────┬─────┬─────┬─────┬──────┬──────┬──────┬─────┐
+  │ BIT7│ BIT6│ BIT5│ BIT4│ BIT3 │ BIT2 │ BIT1 │ BIT0│
+  ├─────┼─────┼─────┼─────┼──────┼──────┼──────┼─────┤
+  │  —  │ REJ │ OK  │HBEAT│  —   │  —   │  —   │  —  │
+  └─────┴─────┴─────┴─────┴──────┴──────┴──────┴─────┘
+          ↑     ↑     ↑
+          │     │     └─ BIT 4: Sistema habilitado / Heartbeat
+          │     └─────── BIT 5: Peça aprovada (TRUE = OK)
+          └───────────── BIT 6: Peça rejeitada (TRUE = NG)
+  
+  Byte 1 (Reservado):
+  ┌─────┬─────┬─────┬─────┬──────┬──────┬──────┬─────┐
+  │ BIT15─BIT14─BIT13─BIT12─BIT11─BIT10─BIT9──BIT8││
+  ├─────┴─────┴─────┴─────┴──────┴──────┴──────┴─────┤
+  │              NÃO UTILIZADO (reserva futura)       │
+  └───────────────────────────────────────────────────┘
+  
+  Byte 2 (PLC escreve):
+  ┌─────┬─────┬─────┬─────┬──────┬──────┬──────┬─────┐
+  │BIT23│BIT22│BIT21│BIT20│BIT19 │BIT18 │BIT17 │BIT16│
+  ├─────┼─────┼─────┼─────┼──────┼──────┼──────┼─────┤
+  │  —  │  —  │  —  │  —  │  —   │  —   │START │ ACK │
+  └─────┴─────┴─────┴─────┴──────┴──────┴──────┴─────┘
+                                           ↑      ↑
+                                           │      └─ BIT16: PLC pronto (ACK)
+                                           └──────── BIT17: PLC start signal
+  ```
+
+21.3 Fluxograma Completo do Sistema
+
+  [Ver diagrama em arquivo separado: docs/fluxograma_sistema.pdf]
+
+21.4 Tabela de Comandos Rápidos
+
+  A) MODO EXECUTÁVEL (🖥 Produção) — sem instalação de Python:
+
+  ┌──────────────────────────────────┬──────────────────────────────────────┐
+  │ Ação                             │ Como fazer                           │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Executar sistema                 │ EXECUTAR_SISTEMA.bat                 │
+  │ Configurar caminhos            │ Botão "📂 Diretórios" na toolbar       │
+  │ Calibrar thresholds            │ Botão "⚙ Calibrar Thresholds"          │
+  │ Treinar modelo                 │ Aba "🏋 Treinamento" na GUI            │
+  │ Conectar PLC                   │ Botão "🔌 Conectar PLC"                │
+  │ Iniciar inspeção               │ Botão "▶ Tempo Real"                   │
+  │ Simular com imagens locais     │ Botão "▶ Simulação"                   │
+  │ Ver dashboard                  │ Aba "📊 Dashboard"                     │
+  │ Verificar GPU                  │ nvidia-smi (terminal Windows)         │
+  │ Testar rede PLC                │ ping 10.9.86.129                      │
+  │ Testar rede Keyence            │ dir \\10.9.86.166\sd2\xg\images\std  │
+  └──────────────────────────────────┴──────────────────────────────────────┘
+
+  B) MODO PYTHON (🐍 Desenvolvimento/Engenharia):
+
+  ┌──────────────────────────────────┬──────────────────────────────────────┐
+  │ Ação                             │ Comando                              │
+  ├──────────────────────────────────┼──────────────────────────────────────┤
+  │ Executar GUI                     │ python qt_gui.py                     │
+  │ Executar modo CLI                │ python main.py <img_n> <img_g>       │
+  │ Treinar modelo (terminal)        │ python train_yolo.py --epochs 100    │
+  │ Calibrar thresholds (terminal)   │ python tools\calibrate_decision.py   │
+  │ Converter anotações              │ python convert_labelme_to_yolo.py    │
+  │ Gerar executável                 │ ATUALIZAR_EXECUTAVEL.bat             │
+  │ Verificar dependências           │ pip list                             │
+  │ Atualizar dependências           │ pip install -r requirements.txt -U   │
+  │ Consultar DB (SQL)               │ sqlite3 data\inspections.db          │
+  │ Vacuum DB                        │ sqlite3 data\inspections.db "VACUUM;"│
+  │ Ver logs PLC                     │ type data\logs\plc\plc_communication.log │
+  └──────────────────────────────────┴──────────────────────────────────────┘
+
+
+================================================================================
+  FIM DO MANUAL TÉCNICO COMPLETO
+  Sistema de Inspeção Visual por IA v1.3 — Abril 2026
+================================================================================  

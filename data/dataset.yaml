@@ -1,0 +1,18 @@
+# Dataset configuration for YOLO training
+# Updated to use 5 classes (risco_superficial absorbed into risco_profundo)
+
+# Dataset paths
+path: data  # dataset root dir
+train: images/train  # train images (relative to 'path')
+val: images/val      # val images (relative to 'path')
+
+# Classes (0-indexed)
+names:
+  0: poro
+  1: risco_profundo  # Now includes all scratches (superficial + deep)
+  2: amassado
+  3: sujeira
+  4: outro_defeito
+
+# Number of classes
+nc: 5

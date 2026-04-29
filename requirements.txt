@@ -1,0 +1,8 @@
+# Dependencias padrao de producao (CUDA).
+# Para desenvolvimento/local sem GPU use:
+#   pip install -r requirements-cpu.txt
+#
+# Em CUDA, prefira executar tools/install_cuda.ps1 para instalar o PyTorch
+# com o indice oficial da versao CUDA antes das demais dependencias.
+
+-r requirements-cuda.txt

@@ -1,0 +1,116 @@
+QMainWindow, QWidget {
+    background-color: #FFFFFF;
+    color: #24292F;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 11pt;
+}
+
+QToolBar {
+    background-color: #F6F8FA;
+    border-bottom: 1px solid #D0D7DE;
+    spacing: 8px;
+    padding: 6px;
+}
+
+QToolBar QToolButton {
+    background-color: #F6F8FA;
+    border: 1px solid #D0D7DE;
+    border-radius: 6px;
+    padding: 8px 16px;
+    color: #24292F;
+}
+
+QToolBar QToolButton:hover {
+    background-color: #F3F4F6;
+    border-color: #0969DA;
+}
+
+QToolBar QToolButton:pressed {
+    background-color: #E8EAED;
+}
+
+QGroupBox {
+    background-color: #F6F8FA;
+    border: 1px solid #D0D7DE;
+    border-radius: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    font-weight: bold;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 12px;
+    padding: 0 8px;
+    color: #0969DA;
+}
+
+QLabel {
+    color: #24292F;
+}
+
+QLineEdit {
+    background-color: #FFFFFF;
+    border: 1px solid #D0D7DE;
+    border-radius: 6px;
+    padding: 8px;
+    color: #24292F;
+}
+
+QLineEdit:focus {
+    border-color: #0969DA;
+}
+
+QPushButton {
+    background-color: #2DA44E;
+    border: 1px solid #2DA44E;
+    border-radius: 6px;
+    padding: 8px 16px;
+    color: white;
+    font-weight: bold;
+}
+
+QPushButton:hover {
+    background-color: #2C974B;
+}
+
+QPushButton:pressed {
+    background-color: #298E46;
+}
+
+QPushButton:disabled {
+    background-color: #D0D7DE;
+    color: #6E7781;
+    border-color: #D0D7DE;
+}
+
+QTextEdit {
+    background-color: #FFFFFF;
+    border: 1px solid #D0D7DE;
+    border-radius: 6px;
+    padding: 8px;
+    color: #24292F;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 10pt;
+}
+
+QCheckBox {
+    color: #24292F;
+}
+
+QCheckBox::indicator {
+    width: 18px;
+    height: 18px;
+    border: 1px solid #D0D7DE;
+    border-radius: 4px;
+    background-color: #FFFFFF;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #2DA44E;
+    border-color: #2DA44E;
+}
+
+QSplitter::handle {
+    background-color: #D0D7DE;
+}

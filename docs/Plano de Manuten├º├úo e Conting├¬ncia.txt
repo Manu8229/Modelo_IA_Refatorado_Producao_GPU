@@ -1,0 +1,165 @@
+================================================================================
+PLANO DE MANUTENÇÃO E CONTINGÊNCIA — SISTEMA DE INSPEÇÃO VISUAL POR IA
+Versão Resumida — Para versão completa ver: PLANO_MANUTENCAO_CONTINGENCIA_DETALHADO.txt
+================================================================================
+
+1. FALHA DE COMUNICAÇÃO COM IA
+   
+   Sintomas: Sistema não responde, heartbeat timeout, pastas de rede inacessíveis
+   
+   Ações Rápidas:
+   □ Verificar rede: ping 10.9.86.129 (CLP) e ping 10.9.86.166 (Keyence)
+   □ Verificar pastas: dir \\10.9.86.166\sd2\xg\images\std
+   □ Reiniciar software InspecaoVisual.exe
+   □ Reconectar PLC via botão "🔌 Conectar PLC"
+   □ Se persistir: Reiniciar CPU
+   
+   Logs: data\logs\plc\plc_errors.log
+
+
+2. FALHA DE CLASSIFICAÇÃO
+   
+   Sintomas: Defeitos não detectados (falsos negativos) ou peças boas rejeitadas
+             (falsos positivos), taxa de aprovação anormal
+   
+   Ações Rápidas:
+   □ Verificar iluminação da câmera (estável?)
+   □ Limpar lente (pano de microfibra)
+   □ Verificar qualidade imagem GRADIENT na pasta \\10.9.86.166\...
+   □ Verificar parâmetros de câmera no software Keyence
+   □ Calibrar thresholds via interface (botão "⚙ Calibrar Thresholds"):
+      • Muitos FALSOS POSITIVOS → Aumentar confidence_thresholds e min_areas
+      • Muitos FALSOS NEGATIVOS → Diminuir confidence_thresholds e min_areas
+   □ Validar modelo: executar modo simulação com dataset de teste
+   □ Se modelo corrompido: restaurar models\*\weights\best.pt do backup
+   
+   Se necessário re-treinar:
+   □ Coletar 50+ novas imagens com defeitos
+   □ Anotar com LabelMe
+   □ Converter: 🐍 python convert_labelme_to_yolo.py (somente modo Python)
+   □ Treinar via aba "🏋 Treinamento" na GUI (selecionar data.yaml, imgsz=1280)
+     🐍 Ou via terminal: python train_yolo.py --epochs 100 --imgsz 1280
+   □ Validar mAP ≥ 97%
+
+
+3. FALHA DE HARDWARE
+   
+   Sintomas: CPU não liga, BSOD, lentidão extrema, GPU não detectada
+   
+   Ações Rápidas:
+   □ Reiniciar computador
+   □ Verificar GPU: nvidia-smi
+   □ Verificar drivers NVIDIA atualizados
+   □ Se GPU indisponível: editar config.yaml → device: cpu (modo degradado)
+   □ 🐍 Somente Python: python -c "import torch; print(torch.cuda.is_available())"
+   
+   Substituir CPU conforme especificação mínima:
+   ┌─────────────────────┬────────────────────────────────────────┐
+   │ CPU                 │ Intel Core i5-8400 ou equiv. (6 cores) │
+   │ RAM                 │ 8 GB DDR4 (mínimo), 16 GB recomendado  │
+   │ GPU (Opcional)      │ NVIDIA GTX 1650 ou superior (4GB VRAM) │
+   │ Armazenamento       │ SSD 256 GB (mínimo), 512 GB recomendado│
+   │ Rede                │ Ethernet 1 Gbps                        │
+   └─────────────────────┴────────────────────────────────────────┘
+   
+   Após substituição: Seguir PROCEDIMENTO DE REINSTALAÇÃO (ver seção 4)
+
+
+4. PROCEDIMENTO DE REINSTALAÇÃO COMPLETA
+   
+   Passo 1: Instalar Sistema Operacional (30-60 min)
+   □ Windows 10/11 Pro 64-bit
+   □ Configurar IP estático: 10.9.86.XXX (verificar com TI)
+   □ Atualizar Windows Update
+   
+   Passo 2: Instalar Driver NVIDIA (10-20 min)
+   □ Drivers de chipset, rede
+   □ Driver NVIDIA versão ≥ 525 (https://www.nvidia.com/drivers)
+   □ NÃO é necessário instalar CUDA Toolkit ou cuDNN
+     (já embarcados no executável standalone)
+   □ GPU deve ter Compute Capability ≥ 5.0 (Maxwell ou superior)
+   
+   Passo 3: Deploy do Executável (5-10 min)
+   □ Copiar pasta InspecaoVisual\ do backup para o computador
+     Localização recomendada: C:\InspecaoVisual\ ou Desktop
+     Tamanho: ~5 GB (inclui Python, PyTorch, CUDA 12.4, modelo)
+   □ NÃO é necessário instalar Python, pip ou bibliotecas
+   □ Verificar modelo presente em:
+     _internal\models\modelo_1280_poro\weights\best.pt
+   
+   Passo 4: Restaurar Dados do Backup (10-20 min)
+   □ Copiar config.yaml para ao lado de InspecaoVisual.exe
+   □ Restaurar:
+      ✓ config.yaml (configuração do sistema)
+      ✓ data\inspections.db (banco de dados)
+      ✓ dataset\ (opcional, para re-treino)
+   
+   Passo 5: Configurar Diretórios (5-10 min)
+   □ Executar InspecaoVisual.exe
+   □ Clicar "📂 Diretórios" na barra de ferramentas
+   □ Verificar/atualizar todos os caminhos (modelo, rede, PLC, pastas)
+   □ Clicar "Salvar" — grava no config.yaml automaticamente
+     NOTA: Não é necessário editar config.yaml manualmente.
+
+   Passo 6: Testar Comunicação (15-30 min)
+   □ Testar rede:
+      ping 10.9.86.129
+      ping 10.9.86.166
+      dir \\10.9.86.166\sd2\xg\images\std
+   □ Verificar modelo carregado (log)
+   □ Conectar PLC
+   □ Testar modo simulação com 5-10 imagens
+   □ Testar modo tempo real
+
+
+5. BACKUP OBRIGATÓRIO
+   
+   Frequência e Destino:
+   ┌──────────────────────────┬──────────────┬───────────────────────┐
+   │ Item                     │ Frequência   │ Destino               │
+   ├──────────────────────────┼──────────────┼───────────────────────┤
+   │ Modelo IA (best.pt)      │ Após treino  │ Rede + Nuvem          │
+   │ Dataset anotado          │ Mensal       │ Rede + Nuvem          │
+   │ Código-fonte completo    │ Semanal      │ Git + Rede            │
+   │ config.yaml              │ Após mudança │ Rede                  │
+   │ Banco de dados (SQLite)  │ Diário       │ Local + Rede          │
+   │ Projeto Keyence          │ Mensal       │ Controlador + Rede    │
+   │ Programa CLP (TIA Portal)│ Após mudança │ TIA Portal backup     │
+   └──────────────────────────┴──────────────┴───────────────────────┘
+   
+   Checklist Rápido:
+   □ models\modelo_1280_poro\weights\best.pt
+   □ dataset\ (compactar: dataset_YYYYMMDD.zip)
+   □ Código-fonte (excluir .venv, dist, build, __pycache__)
+   □ Pasta InspecaoVisual\ completa (executável standalone)
+   □ data\inspections.db (executar VACUUM antes)
+   □ Projeto Keyence (via software Keyence → Backup)
+   □ Programa CLP (via TIA Portal → Archive)
+   
+   Destino: \\servidor-backup\IA\
+
+
+6. TEMPOS DE RESPOSTA (SLA)
+   
+   ┌──────────────────────────────┬────────────────┬───────────────────┐
+   │ Severidade                   │ Tempo Resposta │ Tempo Resolução   │
+   ├──────────────────────────────┼────────────────┼───────────────────┤
+   │ CRÍTICO (produção parada)    │ 15 minutos     │ 4 horas           │
+   │ ALTO (degradação)            │ 1 hora         │ 8 horas           │
+   │ MÉDIO (funcional)            │ 4 horas        │ 24 horas          │
+   │ BAIXO (cosmético)            │ 24 horas       │ 1 semana          │
+   └──────────────────────────────┴────────────────┴───────────────────┘
+
+
+7. CONTATOS DE EMERGÊNCIA
+   
+   • Engenharia IA (24/7): [INSERIR TELEFONE/EMAIL]
+   • Automação/Manutenção: [INSERIR TELEFONE/EMAIL]
+   • TI/Infraestrutura: [INSERIR TELEFONE/EMAIL]
+   • Keyence Suporte: [INSERIR CONTATO TÉCNICO]
+   • Siemens Suporte: [INSERIR CONTATO TÉCNICO]
+
+
+================================================================================
+FIM — Ver PLANO_MANUTENCAO_CONTINGENCIA_DETALHADO.txt para procedimentos completos
+================================================================================
